@@ -583,11 +583,11 @@ def test_multi_power_resolves_adjacent_coins():
     r_apply = [i for i in items if int(i.get("round") or 1) == apply_round]
     assert any(i.get("kind") == "multiplier" and i["reel"] == 2 and i["row"] == 1 for i in r1)
     assert any(i.get("kind") == "multiplier" and i.get("powerResolved") for i in r_apply)
-    # Spec: the tile a clover was used on flips again (rerun).
-    assert any(
-        i["reel"] == 2 and i["row"] == 1 and i.get("action") == "regen" and i.get("reactivate")
-        for i in items
-    ), "used clover tile must rerun"
+    # No pot on this board: the spent clover stays dead and nothing reruns
+    # (Ryan 2026-11-09: "if not it is just dead like the rest of the coins").
+    assert not any(i.get("action") == "regen" for i in items), "no-pot game must not rerun"
+    last = {(i["reel"], i["row"]): i for i in _last_round_items(items)}
+    assert last[(2, 1)]["kind"] == "multiplier" and last[(2, 1)].get("powerResolved")
     r1_coins = {(i["reel"], i["row"]): i["displayValue"] for i in r1 if i["kind"] == "coin"}
     apply_coins = {
         (i["reel"], i["row"]): i["displayValue"] for i in r_apply if i["kind"] == "coin"
@@ -903,7 +903,7 @@ def test_regen_clover_multiplies_sitting_pot_before_next_collect():
 
 
 def test_clovers_resolve_column_order_then_rerun():
-    """Leftmost clover applies first, the right clover fires after; used clover tiles flip again."""
+    """Leftmost clover applies first, the right clover fires after; no pot, so nothing reruns."""
     import game_coin_feature as gcf
 
     kind_seq = iter(["multiplier", "coin", "multiplier"])
@@ -937,7 +937,9 @@ def test_clovers_resolve_column_order_then_rerun():
     assert first_apply < min(second_apply_rounds)
 
     regen_cells = {(i["reel"], i["row"]) for i in items if i.get("action") == "regen" and i.get("reactivate")}
-    assert {(1, 1), (3, 1)} <= regen_cells, "both used clover tiles must flip again"
+    assert not regen_cells, "no pot: used clover tiles stay dead (Ryan 2026-11-09)"
+    last = {(i["reel"], i["row"]): i for i in _last_round_items(items)}
+    assert last[(1, 1)]["kind"] == last[(3, 1)]["kind"] == "multiplier"
     leftover = _leftover_coin_payout(items)
     assert abs(total - leftover) < 1e-6
 
@@ -2220,12 +2222,15 @@ def test_reaching_tenth_rerun_is_a_cap_hit():
     import game_coin_feature as gcf
 
     original_pick = gcf._pick_cell_kind
-    # Every flip (first and rerun) lands a clover next to a coin, so the loop never ends.
+    # A pot sits on the board (no-pot games never rerun) and every rerun lands a
+    # clover, so the loop never ends.
+    first = iter(["collector"])
     gcf._pick_cell_kind = lambda gs, rng, tile_level=1, reactivate=False: (
-        "multiplier" if reactivate else "coin"
+        "multiplier" if reactivate else next(first, "coin")
     )
     try:
-        gs = _lit_board(state(), ((1, 1), (2, 1), (3, 1)))
+        # Pot at (1,1) holds the total; the rerun clovers at (4,1)/(5,1) never touch it.
+        gs = _lit_board(state(), ((1, 1), (4, 1), (5, 1)))
         total, items, _rounds = resolve_coin_game(gs)
     finally:
         gcf._pick_cell_kind = original_pick
@@ -2236,19 +2241,23 @@ def test_reaching_tenth_rerun_is_a_cap_hit():
     # A game that stops after 9 reruns is fine.
     calls = {"n": 0}
 
+    first2 = iter(["collector"])
+
     def nine_then_stop(gs_, rng, tile_level=1, reactivate=False):
         if not reactivate:
-            return "coin"
+            return next(first2, "coin")
         calls["n"] += 1
-        return "multiplier" if calls["n"] <= 9 else "coin"
+        # Reruns 1-8 land a clover, rerun 9 lands a plain coin: the game ends at 9.
+        return "multiplier" if calls["n"] <= 8 else "coin"
 
     gcf._pick_cell_kind = nine_then_stop
     try:
-        gs = _lit_board(state(), ((1, 1),))
+        gs = _lit_board(state(), ((1, 1), (4, 1)))
         resolve_coin_game(gs)
     finally:
         gcf._pick_cell_kind = original_pick
     assert gs.coin_game_cap_hit is False
+    assert gs.coin_game_stats["reruns"] == 9, gs.coin_game_stats
 
 
 def test_better_tiers_spawn_clovers_and_pots_no_less_often():
@@ -2363,6 +2372,8 @@ def test_max_win_counts_in_whole_cents():
     assert not gs.reached_wincap()
 
 def main():
+    test_no_pot_coin_game_never_reruns()
+    test_pot_game_still_reruns_spent_clovers_and_collected_cells()
     test_pot_multiplied_after_collect_counts_in_total()
     test_capped_cluster_wins_are_whole_cents()
     test_capped_coin_game_items_match_the_capped_payout()
@@ -2437,6 +2448,65 @@ def main():
     test_hunt_stops_follow_locked_price_grid()
     test_max_win_counts_in_whole_cents()
     print("test_scratch_rebuild: all passed")
+
+
+def test_no_pot_coin_game_never_reruns():
+    """Ryan 2026-11-09: "after all the multis are done, if there is a pot it is re-rolled
+    and if not it is just dead like the rest of the coins." No-pot games end after the
+    clovers fire; pot games still rerun."""
+    import random as _random
+    import game_coin_feature as gcf
+
+    # Forced: clovers + coins, no pot -> no regen round at all.
+    kind_seq = iter(["multiplier", "coin", "multiplier", "coin"])
+    original_pick = gcf._pick_cell_kind
+    gcf._pick_cell_kind = lambda gs, rng, tile_level=1, **_kw: next(kind_seq, "coin")
+    try:
+        gs = _lit_board(state(), ((1, 1), (2, 1), (3, 1), (4, 1)))
+        total, items, _rounds = resolve_coin_game(gs)
+    finally:
+        gcf._pick_cell_kind = original_pick
+    assert not any(i.get("action") == "regen" for i in items)
+    assert gs.coin_game_stats["reruns"] == 0
+    assert abs(total - _leftover_coin_payout(items)) < 1e-6
+
+    # Random sweep over real flip weights: every game that has no pot on its board
+    # never reruns; at least one pot game does rerun.
+    no_pot = pot_rerun = 0
+    cells = tuple((r, c) for r in range(1, 5) for c in range(1, 4))
+    for seed in range(400):
+        gs = _lit_board(state(), cells)
+        for reel, row in cells[: seed % 4]:
+            gs.seed_tile_to_level(reel, row, 3)  # gold tiles can open with a pot
+        original_rng = gcf._coin_game_rng
+        gcf._coin_game_rng = lambda _gs, s=seed: _random.Random(s)
+        try:
+            _total, items, _rounds = resolve_coin_game(gs)
+        finally:
+            gcf._coin_game_rng = original_rng
+        if not any(i.get("kind") == "collector" for i in items):
+            no_pot += 1
+            assert not any(i.get("action") == "regen" for i in items), seed
+        elif any(i.get("action") == "regen" for i in items):
+            pot_rerun += 1
+    assert no_pot > 0 and pot_rerun > 0, (no_pot, pot_rerun)
+
+
+def test_pot_game_still_reruns_spent_clovers_and_collected_cells():
+    """Pot on the board: collected cells and the used clover flip again (unchanged)."""
+    import game_coin_feature as gcf
+
+    kind_seq = iter(["collector", "multiplier", "coin"])
+    original_pick = gcf._pick_cell_kind
+    gcf._pick_cell_kind = lambda gs, rng, tile_level=1, **_kw: next(kind_seq, "coin")
+    try:
+        gs = _lit_board(state(), ((1, 1), (2, 1), (3, 1)))
+        _total, items, _rounds = resolve_coin_game(gs)
+    finally:
+        gcf._pick_cell_kind = original_pick
+    regen_cells = {(i["reel"], i["row"]) for i in items if i.get("action") == "regen" and i.get("reactivate")}
+    assert {(2, 1), (3, 1)} <= regen_cells, regen_cells
+    assert (1, 1) not in regen_cells
 
 
 if __name__ == "__main__":

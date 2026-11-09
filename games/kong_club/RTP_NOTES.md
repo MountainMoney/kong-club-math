@@ -15,6 +15,10 @@ Cluster pay = locked face × the sum of lit tile multipliers (bronze 2× / silve
 
 Base, Ante, and Hunt pay the plain face on the first connection, then face × the lit sum after tiles rank up. Feature Spin and bonuses light the tiles first, then pay face × the new sum.
 
+## Coin game reruns (spec l.20 update, 2026-11-09)
+
+Ryan, via Dale: "after all the multis are done, if there is a pot it is re-rolled and if not it is just dead like the rest of the coins." With a pot on the board, collected tiles and used clovers flip again as before. With no pot, the coin game ends once the clovers have fired: used clovers stay dead and nothing reruns (`resolve_coin_game`; tests `test_no_pot_coin_game_never_reruns`, `test_pot_game_still_reruns_spent_clovers_and_collected_cells`). Books and prices are re-solved separately.
+
 ## Feature Spin
 
 Every Feature Spin opens with the coin bar full (`progressFill` value = threshold = 10 before the reveal). The spin always lands at least one cluster (short low clusters are common; wild chains and a size-14 cluster show up in this library). When the tumble chain goes idle, the coin game runs on every lit tile. Feature Spin and Trifecta Spin do not open a bonus.

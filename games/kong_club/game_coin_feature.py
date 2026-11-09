@@ -6,7 +6,8 @@ Pots then chain right to left: each collects every coin and every valued pot,
 so the LEFTMOST pot acts last and holds the total (Ryan, Nov 4 locked spec;
 reconfirmed Nov 8). Leftmost = lowest reel (column) index, ties broken by the
 lowest row (top). Collected coins, used clovers, and spent pots flip again. The loop
-stops when a round flips no new clover and no new pot. A 10-rerun cap pays the
+stops when a round flips no new clover and no new pot. With no pot on the board
+nothing reruns: after the clovers fire the game ends (Ryan 2026-11-09). A 10-rerun cap pays the
 max win. Tiles themselves never multiply a payout.
 """
 
@@ -989,8 +990,9 @@ def _resolve_virtual_coins(
     collected from and the clovers just used flip again (rerun). Reruns may land
     coins, clovers, or pots on any tier. If a rerun lands no clover and no pot, the
     sitting pot collects the new coins one last time and the game ends. With no pot
-    on the board, coins pay their own values. Ten reruns is the cap; a book that
-    reaches the 10th rerun is rejected.
+    on the board, the game ends once the clovers have fired: coins pay their own
+    values and spent clovers stay dead, nothing reruns (Ryan 2026-11-09). Ten reruns
+    is the cap; a book that reaches the 10th rerun is rejected.
     """
     positions = highlighted_positions(gamestate)
     if not positions:
@@ -1064,6 +1066,12 @@ def _resolve_virtual_coins(
     for _guard in range(MAX_POWER_ACTIONS):
         _fire_clovers()
         _collect()
+        if _leftmost_pot(working) is None:
+            # No pot on the board: once the clovers have fired, the spent clovers are
+            # dead like the coins and the game ends (no rerun). Ryan 2026-11-09: "after
+            # all the multis are done, if there is a pot it is re-rolled and if not it
+            # is just dead like the rest of the coins."
+            break
         if not rerun_lands_power:
             # Last rerun had no clover and no pot: the sitting pot took the new coins. Done.
             break
