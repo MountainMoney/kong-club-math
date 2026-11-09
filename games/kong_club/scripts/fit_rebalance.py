@@ -14,9 +14,11 @@ Design (levers, in order of preference already applied in game_config):
   * Ante (1.4x): odds multiplier locked at 1.8108; Ante's own bar-fill pace lands it on 96.3%.
   * Hunt: base odds x whole-number boosts (game_criteria.HUNT_LEVELS); each stop's bar-fill
     pace is solved so the stop lands on 96.3% (option (a) + integer rule, 2026-11-09).
-    hunt_6 = L5: 18x at the base bar pace; its whole-number boosts are raised above the
-    spec 32/210/420 (most even raise that lands exactly) - Ryan 2026-11-09.
-  * Buys / Feature / Trifecta: price = class EV / 0.963 rounded to a whole number, then calibrated.
+    hunt_6 = L5: 18x at the base bar pace with boosts 33/221/420 held (Ryan 2026-11-09
+    16:3x); its RTP is reported, not forced to 96.3%. The boost search is info only.
+  * Buys / Feature / Trifecta: fixed whole-number prices (FIXED_PRICES, item 8); each class
+    is calibrated toward price x 96.3% within MAX_TILT. Modes without a fixed price use
+    class EV / 0.963 rounded to a whole number.
 Usage: fit_rebalance.py [--write]   (without --write: report only)
 """
 
@@ -59,6 +61,15 @@ SPEAK_ONE_IN = (200_000, 2_000_000)
 # the 2*cost-1 = 9 the first three stops follow). The base odds are fitted to 2x-4x;
 # 5x is reported with its gap.
 DESIGN_LEVELS = ("hunt_2", "hunt_3", "hunt_4")
+# Fixed buy prices (Ryan 2026-11-09, item 8): no longer solved. Each mode's classes are
+# calibrated (within MAX_TILT) to price x 96.3%; a mode that can't get there is not clean.
+FIXED_PRICES = {
+    "feature_spin": 60.0,
+    "peak_spin": 1000.0,
+    "bonus_see": 150.0,
+    "bonus_hear": 250.0,
+    "bonus_mystery": 500.0,
+}
 # Base odds stay fitted to the boost grid as proposed (2026-11-03), not to the tuned
 # boosts below, so retuning Hunt never moves base, Ante or any other mode.
 DESIGN_GRID = {
@@ -238,7 +249,7 @@ def main(write: bool) -> None:
             fixed = {
                 "bonus_see": {"see": 1.0},
                 "bonus_hear": {"hear": 1.0},
-                "bonus_mystery": {"see": 0.5, "hear": 0.45, "speak": 0.05},
+                "bonus_mystery": {"see": 0.47, "hear": 0.43, "speak": 0.10},
                 "feature_spin": {"feature": 1.0},
                 "peak_spin": {"dead": 0.5, "live": 0.5},
             }[m]
@@ -247,7 +258,7 @@ def main(write: bool) -> None:
             base_t = {k: (E[f"buy_{k}"] if f"buy_{k}" in E else own[k]) for k in probs}
             ev = sum(probs[k] * base_t[k] for k in probs)
             step = 1.0  # whole-number prices (Ryan 2026-11-09)
-            cost = round(ev / TARGET / step) * step
+            cost = FIXED_PRICES.get(m, round(ev / TARGET / step) * step)
             f = cost * TARGET / ev
             targets = {k: base_t[k] * f for k in probs}
         rows, notes, clean = build_rows(cls, probs, targets)
@@ -325,7 +336,11 @@ def main(write: bool) -> None:
         st["classes"] = notes
         out[m] = st
         prices[m] = cost
-        if write and st["clean"]:
+        if m == "hunt_6":
+            # Ryan 2026-11-09 16:3x: L5 boosts stay 33/221/420 at the base bar pace and
+            # its RTP is reported as is ("it can work itself out when we make final math").
+            st["l5_reported_not_forced"] = True
+        if write and (st["clean"] or m == "hunt_6"):
             text = "".join(f"{s},{w},{p}\n" for s, w, p in rows)
             for name in (f"lookUpTable_{m}_0.csv", f"lookUpTable_{m}.csv"):
                 path = PUBLISH / name
@@ -363,7 +378,7 @@ def main(write: bool) -> None:
               f"{s['share_gt_100x']*100:6.1f} {s['share_gt_1000x']*100:6.1f} {s['share_gt_5000x']*100:6.1f} {s['ess']:6.1f} {s['cap_books']:3d} {s['clean']}")
     if write:
         (GAME / "reports" / "rebalance_2026-11-08.json").write_text(json.dumps(report, indent=1) + "\n")
-        clean_prices = {m: (prices[m] if out[m]["clean"] else old_prices.get(m, prices[m])) for m in prices}
+        clean_prices = {m: (prices[m] if (out[m]["clean"] or m == "hunt_6") else old_prices.get(m, prices[m])) for m in prices}
         (GAME / "mode_prices.json").write_text(json.dumps(clean_prices, indent=2) + "\n")
         index_path = PUBLISH / "index.json"
         index = json.loads(index_path.read_text())

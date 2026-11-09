@@ -140,9 +140,9 @@ def test_reel_strips_are_run_based_and_refill_rules():
     assert "bonus_risky" not in {mode.get_name() for mode in config.bet_modes}
     mystery = next(mode for mode in config.bet_modes if mode.get_name() == "bonus_mystery")
     quotas = {dist.get_criteria(): dist.get_quota() for dist in mystery.get_distributions()}
-    assert abs(quotas["pick_see"] - 0.50) < 1e-9
-    assert abs(quotas["pick_hear"] - 0.45) < 1e-9
-    assert abs(quotas["pick_speak"] - 0.05) < 1e-9
+    assert abs(quotas["pick_see"] - 0.47) < 1e-9
+    assert abs(quotas["pick_hear"] - 0.43) < 1e-9
+    assert abs(quotas["pick_speak"] - 0.10) < 1e-9
     assert config.peak_spin_seed_gold is True
     assert config.speak_direct_min_win == 1000
     assert config.progress_thresholds["peak_spin"] == 1

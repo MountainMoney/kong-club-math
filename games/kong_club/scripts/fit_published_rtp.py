@@ -233,7 +233,7 @@ def rtp(rows: list[tuple[int, int, int]], cost: float) -> float:
 
 BUY_COSTS = {"bonus_see": 100.0, "bonus_hear": 300.0, "bonus_mystery": 330.0}
 BUY_MIX = {
-    "bonus_mystery": {"pick_see": 0.50, "pick_hear": 0.45, "pick_speak": 0.05},
+    "bonus_mystery": {"pick_see": 0.47, "pick_hear": 0.43, "pick_speak": 0.10},
 }
 
 

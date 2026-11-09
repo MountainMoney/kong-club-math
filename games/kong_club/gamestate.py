@@ -150,7 +150,7 @@ class GameState(GameStateOverride):
         self.evaluate_finalwin()
 
     def run_mystery_spin(self):
-        """Guaranteed bonus: 50% See / 45% Hear / 5% Speak."""
+        """Guaranteed bonus: 47% See / 43% Hear / 10% Speak."""
         variant = {"pick_see": "see", "pick_hear": "hear", "pick_speak": "speak"}.get(
             self.criteria, "see"
         )

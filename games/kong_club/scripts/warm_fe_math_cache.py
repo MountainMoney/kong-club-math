@@ -150,8 +150,8 @@ def generate_mode(mode: str, n: int) -> tuple[list[dict], list[dict]]:
         n_fg = 0
         n_bg = n
     elif mode == "bonus_mystery":
-        n_see = int(round(n * 0.50))
-        n_hear = int(round(n * 0.45))
+        n_see = int(round(n * 0.47))
+        n_hear = int(round(n * 0.43))
         n_speak = max(0, n - n_see - n_hear)
         criteria_list = ["pick_see"] * n_see + ["pick_hear"] * n_hear + ["pick_speak"] * n_speak
         rng = random.Random(404)
