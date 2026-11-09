@@ -52,7 +52,4 @@
 
 <!-- bonus_pick reels see_steady:29%,hear_steady:23%,see_slow:20%,hear_slow:18%,hear_burst:4%,speak_low:3%,speak_mid:1%,see_burst:1%,speak_high:1% -->
 <!-- bonus_pick scatters==2 23.80% big10x books 0 -->
-| bonus_risky | 7 | 246 | 0.6% | 5.8% | 239 | 0 | 36.1% / 3.39% | 14.4% | 61%/0%/39%/19% |  | top10 5.8%, eff 239, cap books 7 |
 
-<!-- bonus_risky reels base_quiet:50%,hear_steady:20%,hear_slow:16%,speak_low:5%,hear_burst:4%,speak_mid:4%,speak_high:2% -->
-<!-- bonus_risky scatters==2 61.43% big10x books 0 -->

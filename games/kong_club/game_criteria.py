@@ -3,7 +3,6 @@
 Ante is base_ante at 1.4x. Hunt stops are ante-style modes (hunt_2..hunt_5).
 Feature Spin is feature_spin. Trifecta is peak_spin. Direct buys are
 bonus_see / bonus_hear. Mystery is bonus_mystery (50/45/5 See/Hear/Speak).
-Risky Mystery is bonus_risky (50% dead / 40% Hear / 10% Speak).
 Speak No Evil is the variant name `speak` (formerly Madness).
 """
 
@@ -39,10 +38,6 @@ SPEAK_DIRECT_MIN_WIN = 1000.0
 MYSTERY_SEE_QUOTA = 0.50
 MYSTERY_HEAR_QUOTA = 0.45
 MYSTERY_SPEAK_QUOTA = 0.05
-# Risky Mystery: 50% dead / 40% Hear / 10% Speak.
-RISKY_DEAD_QUOTA = 0.50
-RISKY_HEAR_QUOTA = 0.40
-RISKY_SPEAK_QUOTA = 0.10
 
 # Hunt slider (locked spec l.38; mode_spec 2026-11-03 "Hunt L1-4 locked"). Each stop
 # is written "Nx a/b/c": the spin costs N x bet, and the See / Hear / Speak trigger

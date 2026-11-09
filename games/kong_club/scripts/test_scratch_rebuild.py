@@ -137,17 +137,12 @@ def test_reel_strips_are_run_based_and_refill_rules():
     assert config.progress_thresholds["base"] == 10
     assert abs(config.rtp - 0.963) < 1e-9
     assert "bonus_mystery" in {mode.get_name() for mode in config.bet_modes}
-    assert "bonus_risky" in {mode.get_name() for mode in config.bet_modes}
+    assert "bonus_risky" not in {mode.get_name() for mode in config.bet_modes}
     mystery = next(mode for mode in config.bet_modes if mode.get_name() == "bonus_mystery")
     quotas = {dist.get_criteria(): dist.get_quota() for dist in mystery.get_distributions()}
     assert abs(quotas["pick_see"] - 0.50) < 1e-9
     assert abs(quotas["pick_hear"] - 0.45) < 1e-9
     assert abs(quotas["pick_speak"] - 0.05) < 1e-9
-    risky = next(mode for mode in config.bet_modes if mode.get_name() == "bonus_risky")
-    risky_q = {dist.get_criteria(): dist.get_quota() for dist in risky.get_distributions()}
-    assert abs(risky_q["risky_dead"] - 0.50) < 1e-9
-    assert abs(risky_q["risky_hear"] - 0.40) < 1e-9
-    assert abs(risky_q["risky_speak"] - 0.10) < 1e-9
     assert config.peak_spin_seed_gold is True
     assert config.speak_direct_min_win == 1000
     assert config.progress_thresholds["peak_spin"] == 1
@@ -1238,7 +1233,7 @@ def test_bonus_clusters_pay_plain_paytable():
     raw_total = gs.evaluate_clusters(clusters)["totalWin"]
     gs.award_clusters(clusters)
     for attr in ("see_cluster_pay_scale", "hear_cluster_pay_scale", "buy_cluster_pay_scale",
-                 "mystery_speak_cluster_scale", "risky_speak_cluster_scale"):
+                 "mystery_speak_cluster_scale"):
         assert not hasattr(gs.config, attr), attr
     expected = raw_total
     assert gs.win_data["totalWin"] == expected
@@ -1426,11 +1421,8 @@ def test_three_scatters_trigger_see_bonus():
 
 
 def test_gamble_forced_scatters_never_see():
-    """Risky Hear / Speak resolve to those tiers. Mystery can still be See."""
+    """Mystery forced scatters can still resolve to See."""
     gs = state()
-    gs.betmode = "bonus_risky"
-    assert gs.resolve_bonus_variant_from_scatters(4) == "hear"
-    assert gs.resolve_bonus_variant_from_scatters(5) == "speak"
     gs.betmode = "bonus_mystery"
     assert gs.resolve_bonus_variant_from_scatters(3) == "see"
 
@@ -1441,67 +1433,6 @@ def test_five_scatters_resolve_to_madness():
     assert gs.resolve_bonus_variant_from_scatters(4) == "hear"
     assert gs.resolve_bonus_variant_from_scatters(5) == "speak"
     assert gs.resolve_bonus_variant_from_scatters(6) == "speak"
-
-
-def test_gamble_dead_has_no_cluster_or_bonus():
-    gs = state()
-    gs.betmode = "bonus_risky"
-    gs.criteria = "risky_dead"
-    gs.reset_book()
-    sink = io.StringIO()
-    with contextlib.redirect_stdout(sink):
-        gs.run_spin(7)
-    types = [event["type"] for event in gs.book.events]
-    st = gs.count_special_symbols("scatter")
-    assert st == 2
-    assert any(sym.name == "ST" for sym in gs.board[0])
-    assert any(sym.name == "ST" for sym in gs.board[1])
-    assert not any(sym.name == "ST" for reel in gs.board[2:] for sym in reel)
-    assert not GameCluster.find_winning_clusters(gs.board, gs.config)
-    assert "reveal" in types
-    assert "winInfo" not in types
-    assert "progressFill" not in types
-    assert "boardActivation" not in types
-    assert "freeSpinTrigger" not in types
-    assert not getattr(gs, "triggered_freegame", False)
-    assert getattr(gs, "bonus_variant", None) != "see"
-
-
-def test_gamble_always_baits_two_on_trigger_land():
-    """Dead / Hear / Madness first reveal always has ST on reels 0 and 1."""
-    cases = (("risky_dead", 7),)
-    for criteria, seed in cases:
-        gs = state()
-        gs.betmode = "bonus_risky"
-        gs.criteria = criteria
-        gs.reset_book()
-        sink = io.StringIO()
-        with contextlib.redirect_stdout(sink):
-            gs.run_spin(seed)
-        first_reveal = next(event for event in gs.book.events if event.get("type") == "reveal")
-        st_reels = [
-            reel
-            for reel, col in enumerate(first_reveal.get("board") or [])
-            if any(
-                (cell.get("name") if isinstance(cell, dict) else getattr(cell, "name", cell)) == "ST"
-                for cell in col
-            )
-        ]
-        assert 0 in st_reels and 1 in st_reels, f"{criteria}: first two reels must bait ST, got {st_reels}"
-
-
-def test_gamble_dead_baits_two_every_seed():
-    for seed in range(1, 21):
-        gs = state()
-        gs.betmode = "bonus_risky"
-        gs.criteria = "risky_dead"
-        gs.reset_book()
-        sink = io.StringIO()
-        with contextlib.redirect_stdout(sink):
-            gs.run_spin(seed)
-        assert any(sym.name == "ST" for sym in gs.board[0]), f"seed={seed} reel 0"
-        assert any(sym.name == "ST" for sym in gs.board[1]), f"seed={seed} reel 1"
-        assert gs.count_special_symbols("scatter") == 2, f"seed={seed}"
 
 
 def test_tease_through_last_reel_when_fewer_than_five_st():
@@ -1546,28 +1477,6 @@ def test_fifth_st_on_reel_four_slams_last_reel():
     assert gs.anticipation[2] > 0
     assert gs.anticipation[4] > 0
     assert gs.anticipation[5] == 0
-
-
-def test_gamble_dead_bait_two_st_tease():
-    gs = state()
-    gs.betmode = "bonus_risky"
-    gs.criteria = "risky_dead"
-    gs.reset_book()
-    sink = io.StringIO()
-    with contextlib.redirect_stdout(sink):
-        gs.run_spin(7)
-    first_reveal = next(event for event in gs.book.events if event.get("type") == "reveal")
-    st_reels = [
-        reel
-        for reel, col in enumerate(first_reveal.get("board") or [])
-        if any((cell.get("name") if isinstance(cell, dict) else getattr(cell, "name", cell)) == "ST" for cell in col)
-    ]
-    assert st_reels == [0, 1]
-    anticipation = first_reveal.get("anticipation") or []
-    assert any(level > 0 for level in anticipation[2:])
-    assert anticipation[-1] > 0, "dead 2 ST still teases through the last reel"
-    assert not getattr(gs, "triggered_freegame", False)
-    assert "freeSpinEnd" not in [event["type"] for event in gs.book.events]
 
 
 def test_gamble_hear_emits_freespins():
@@ -1659,10 +1568,10 @@ def test_speak_bar_refills_once_per_spin():
 
 
 def test_speak_books_refill_every_spin():
-    """Direct Speak (Mystery, Risky) and Hear->Speak upgrades: refill, one coin game, empty."""
+    """Direct Speak (Mystery) and Hear->Speak upgrades: refill, one coin game, empty."""
     import warnings
 
-    cases = [("bonus_mystery", "pick_speak", s) for s in (2, 5)] + [("bonus_risky", "risky_speak", 7)]
+    cases = [("bonus_mystery", "pick_speak", s) for s in (2, 5)]
     for betmode, criteria, seed in cases:
         gs = state()
         gs.betmode = betmode
@@ -2515,10 +2424,6 @@ def main():
     test_three_scatters_trigger_see_bonus()
     test_gamble_forced_scatters_never_see()
     test_five_scatters_resolve_to_madness()
-    test_gamble_dead_has_no_cluster_or_bonus()
-    test_gamble_always_baits_two_on_trigger_land()
-    test_gamble_dead_baits_two_every_seed()
-    test_gamble_dead_bait_two_st_tease()
     test_gamble_hear_emits_freespins()
     test_gamble_madness_emits_freespins()
     test_speak_bar_refills_once_per_spin()

@@ -97,8 +97,6 @@ def book_class(mode: str, book: dict) -> str:
         return "hear"
     if mode == "bonus_mystery":
         return crit.replace("pick_", "")
-    if mode == "bonus_risky":
-        return {"risky_dead": "dead", "risky_hear": "hear", "risky_speak": "speak"}[crit]
     if mode == "feature_spin":
         return "feature"
     if mode == "peak_spin":
@@ -241,7 +239,6 @@ def main(write: bool) -> None:
                 "bonus_see": {"see": 1.0},
                 "bonus_hear": {"hear": 1.0},
                 "bonus_mystery": {"see": 0.5, "hear": 0.45, "speak": 0.05},
-                "bonus_risky": {"dead": 0.5, "hear": 0.4, "speak": 0.1},
                 "feature_spin": {"feature": 1.0},
                 "peak_spin": {"dead": 0.5, "live": 0.5},
             }[m]

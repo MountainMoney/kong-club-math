@@ -71,12 +71,6 @@
             "cost": 399.0,
             "events": "books_bonus_mystery.jsonl.zst",
             "weights": "lookUpTable_bonus_mystery_0.csv"
-        },
-        {
-            "name": "bonus_risky",
-            "cost": 498.0,
-            "events": "books_bonus_risky.jsonl.zst",
-            "weights": "lookUpTable_bonus_risky_0.csv"
         }
     ]
 }

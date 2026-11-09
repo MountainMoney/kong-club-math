@@ -30,7 +30,6 @@ SOLVED = {
     "bonus_see",
     "bonus_hear",
     "bonus_mystery",
-    "bonus_risky",
 }
 
 
@@ -189,7 +188,7 @@ def main() -> None:
                 cost = 0.0001
             solved_costs[mode] = cost
             equal = max(1, TOTAL // len(rows))
-            # Equal weights keep the spec mix (peak 50% dead, risky 50/40/10, mystery 50/45/5).
+            # Equal weights keep the spec mix (peak 50% dead, mystery 50/45/5).
             weighted = [(sim_id, equal, payout) for sim_id, _weight, payout in rows]
             summary[mode] = {"cost": cost, "rtp": rtp_of(weighted, cost), "books": len(rows)}
         else:

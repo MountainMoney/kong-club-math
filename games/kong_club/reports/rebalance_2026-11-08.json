@@ -759,50 +759,6 @@
      "ok": true
     }
    }
-  },
-  "bonus_risky": {
-   "cost": 498.0,
-   "rtp": 0.9630000000622291,
-   "hit": 0.49574727591776185,
-   "max_win": 25000.0,
-   "share_gt_100x": 0.9943446167527532,
-   "share_gt_1000x": 0.9010388800078694,
-   "share_gt_5000x": 0.4565042662450755,
-   "ess": 495.49862094006306,
-   "books": 500,
-   "cap_books": 2,
-   "clean": true,
-   "all_classes_at_pooled_mean": true,
-   "old_price": 498.0,
-   "classes": {
-    "hear": {
-     "n": 200,
-     "p": 0.4,
-     "sample_mean": 463.82599999999996,
-     "target": 334.1728315195079,
-     "achieved": 334.1728315195079,
-     "tilt": 0.3962,
-     "ok": true
-    },
-    "speak": {
-     "n": 50,
-     "p": 0.1,
-     "sample_mean": 3520.768,
-     "target": 3459.048673921968,
-     "achieved": 3459.0486739219687,
-     "tilt": 0.0456,
-     "ok": true
-    },
-    "dead": {
-     "n": 250,
-     "p": 0.5,
-     "sample_mean": 0.0,
-     "target": 0.0,
-     "achieved": 0.0,
-     "tilt": 0.0,
-     "ok": true
-    }
-   }
   }
  }
 }

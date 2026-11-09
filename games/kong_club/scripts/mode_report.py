@@ -68,11 +68,9 @@ def main() -> None:
             started_speak = any(state.endswith("_speak") and "upgrade" not in state for state in states)
             if started_hear or name == "bonus_hear":
                 hear_books += 1
-            if started_speak or (name == "bonus_mystery" and book.get("criteria") == "pick_speak") or (
-                name == "bonus_risky" and book.get("criteria") == "risky_speak"
-            ):
+            if started_speak or (name == "bonus_mystery" and book.get("criteria") == "pick_speak"):
                 speak_direct.append(book["payoutMultiplier"] / 100.0)
-            if book.get("criteria") in {"freegame", "bonus_see", "bonus_hear", "pick_see", "pick_hear", "pick_speak", "risky_hear", "risky_speak"} or any(
+            if book.get("criteria") in {"freegame", "bonus_see", "bonus_hear", "pick_see", "pick_hear", "pick_speak"} or any(
                 state.startswith("start_bonus_") or state.startswith("organic_bonus_") for state in states
             ):
                 bonus_wins.append(book["payoutMultiplier"] / 100.0)

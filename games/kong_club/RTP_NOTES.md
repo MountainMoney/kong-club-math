@@ -44,7 +44,6 @@ Trifecta stays 1,000x, 50% dead / 50% live, no cluster pay, no bonus. Hunt price
 | bonus_see | 100 | 96.300% | 500 |
 | bonus_hear | 300 | 96.300% | 500 |
 | bonus_pick (renamed `bonus_mystery`, see below) | 330 | 96.300% | 500 |
-| bonus_risky | 500 | 96.300% | 500 |
 
 ### Mode rename: `bonus_pick` -> `bonus_mystery` (Nov 8, 2026)
 
@@ -92,3 +91,7 @@ python3 games/kong_club/scripts/mode_report.py
 The pay-table test checks every locked face, including 9 = 10, 11 = 12, and 13 = 30. The Feature Spin tests require a full opening bar, a winning cluster, a coin-game `boardActivation` with flipped tiles, and no bonus. Smoke does the same for Trifecta (no bonus, dead spins do not run the coin game).
 
 `mode_report.py` must print 96.300% and 500 books on every mode, and `coin_cap_hits` must stay 0.
+
+### Risky Mystery removed (Nov 9, 2026)
+
+`bonus_risky` (50% dead / 40% Hear / 10% Speak) is gone: bet mode, books, LUTs, index entry, buy card and every script/test reference. 12 published modes remain.

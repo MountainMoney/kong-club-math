@@ -24,9 +24,6 @@ from game_criteria import (
     MYSTERY_SPEAK_QUOTA,
     PEAK_DEAD_QUOTA,
     PEAK_LIVE_QUOTA,
-    RISKY_DEAD_QUOTA,
-    RISKY_HEAR_QUOTA,
-    RISKY_SPEAK_QUOTA,
     SPEAK_DIRECT_MIN_WIN,
 )
 
@@ -53,8 +50,6 @@ HEAR_BUY_COST = 250.0
 FEATURE_BUY_COST = 75.0
 PEAK_SPIN_COST = 1000.0
 MYSTERY_BUY_COST = 180.0
-RISKY_BUY_COST = 220.0
-GAMBLE_DEAD_BAIT_RATE = 1.0
 
 # Locked pay table (Ryan screenshot). Multiples of total bet, before tile multipliers.
 # Bands: 5, 6, 7, 8, 9–10, 11–12, 13+. Cluster size is uncapped; 13 and above share one face.
@@ -167,7 +162,6 @@ class GameConfig(Config):
             "bonus_hear": 5,
             "bonus_speak": 5,
             "bonus_mystery": 5,
-            "bonus_risky": 5,
         }
         for hunt_name in HUNT_COSTS:
             self.progress_thresholds[hunt_name] = 10
@@ -236,7 +230,6 @@ class GameConfig(Config):
             "bonus_hear": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "bonus_speak": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "bonus_mystery": {"multiplier": 8, "collector": 0, "tier_shift": 0},
-            "bonus_risky": {"multiplier": 8, "collector": 0, "tier_shift": 0},
         }
         for hunt_name in HUNT_COSTS:
             self.coin_game_power_weights[hunt_name] = {
@@ -253,13 +246,11 @@ class GameConfig(Config):
         self.see_power_scale = 0.85
         self.hear_power_scale = 0.62
         self.mystery_speak_power_scale = 0.72
-        self.risky_speak_power_scale = 1.12
         # Per-buy coin-face tables were sized for the old 4/5/5-face set. Empty = every
         # mode spawns from the shared coin_value_weights above until the rebalance
         # sets new per-mode tables (spawn tiers are a tunable lever; faces are locked).
         self.buy_coin_value_weights = {}
         self.mystery_speak_coin_weights = {}
-        self.risky_speak_coin_weights = {}
         # Share of base-game hits that stop at 8/10 on the bar (4 of 5 full).
         # Fraction of ordinary basegame spins that walk the bar to about 8/10.
         self.base_near_miss_share = 0.05
@@ -275,7 +266,6 @@ class GameConfig(Config):
             "bonus_hear": 1.0,
             "bonus_speak": 1.0,
             "bonus_mystery": 1.0,
-            "bonus_risky": 1.0,
         }
         for hunt_name in HUNT_COSTS:
             self.coin_tile_scale_by_mode[hunt_name] = 1.0
@@ -289,7 +279,6 @@ class GameConfig(Config):
             "bonus_hear": None,
             "bonus_speak": None,
             "bonus_mystery": None,
-            "bonus_risky": None,
         }
         for hunt_name in HUNT_COSTS:
             self.max_activation_coins_by_mode[hunt_name] = None
@@ -306,9 +295,6 @@ class GameConfig(Config):
         self.mystery_buy_cost = float(
             prices.get("bonus_mystery", prices.get("bonus_pick", MYSTERY_BUY_COST))
         )
-        self.risky_buy_cost = float(prices.get("bonus_risky", RISKY_BUY_COST))
-        self.gamble_buy_cost = self.mystery_buy_cost
-        self.gamble_dead_bait_rate = GAMBLE_DEAD_BAIT_RATE
         self.bonus_spins = 10
         self.scatter_pays = {}
         self.freespin_triggers = {
@@ -766,7 +752,7 @@ class GameConfig(Config):
             "speak",
         ):
             return "INITIAL_BONUS"
-        if betmode in ("bonus_mystery", "bonus_risky"):
+        if betmode == "bonus_mystery":
             if gametype == self.freegame_type or bonus_variant in ("see", "hear", "speak"):
                 return "INITIAL_BONUS"
             return "INITIAL_BASE"
@@ -839,11 +825,6 @@ class GameConfig(Config):
                 self._distribution("pick_see", MYSTERY_SEE_QUOTA, bonus_variant="see"),
                 self._distribution("pick_hear", MYSTERY_HEAR_QUOTA, bonus_variant="hear"),
                 self._distribution("pick_speak", MYSTERY_SPEAK_QUOTA, bonus_variant="speak"),
-            ]),
-            BetMode("bonus_risky", self.risky_buy_cost, self.rtp, self.wincap, False, True, True, [
-                self._distribution("risky_dead", RISKY_DEAD_QUOTA),
-                self._distribution("risky_hear", RISKY_HEAR_QUOTA, bonus_variant="hear"),
-                self._distribution("risky_speak", RISKY_SPEAK_QUOTA, bonus_variant="speak"),
             ]),
         ])
         return modes

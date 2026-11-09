@@ -204,7 +204,6 @@ class GameExecutables(GameCalculations):
         if self.should_force_initial_scatters():
             self.force_initial_scatters(self.resolve_forced_scatter_count())
             self.apply_scatter_anticipation()
-        self.apply_gamble_two_bait()
 
         # Phase A: sticky HEAR disabled — never apply / refresh / level stickies.
         self.sticky_wild_positions = []
@@ -829,37 +828,6 @@ class GameExecutables(GameCalculations):
                 self.config.high_symbols[0],
             )
             self.board[reel][row] = self.create_symbol(alt)
-
-    def draw_gamble_dead_board(self):
-        """Gamble miss: no 5-connect. Always 2 ST on reels 0–1 as tease bait."""
-        filled = False
-        for _ in range(80):
-            self._fill_initial_board()
-            if not GameCluster.find_winning_clusters(self.board, self.config) and not self._board_has_scatter():
-                filled = True
-                break
-        if not filled:
-            self._strip_board_scatters()
-            for _ in range(12):
-                if not GameCluster.find_winning_clusters(self.board, self.config):
-                    break
-                self._break_winning_clusters()
-        self.apply_gamble_two_bait()
-        self._finalize_initial_board()
-
-    def apply_gamble_two_bait(self):
-        """Every gamble trigger land: ST on reels 0 and 1, then tease. No rate."""
-        if getattr(self, "betmode", None) != "bonus_risky":
-            return
-        if getattr(self, "gametype", None) == self.config.freegame_type:
-            return
-        scatter = self.config.scatter_symbol
-        for reel in (0, 1):
-            if any(getattr(symbol, "name", None) == scatter for symbol in self.board[reel]):
-                continue
-            row = random.randrange(0, self.config.num_rows[reel])
-            self.board[reel][row] = self.create_symbol(scatter)
-        self.apply_scatter_anticipation()
 
     def _force_feature_spin_connection(self):
         """Last resort: one irregular 5-cluster, not a painted column or a straight rank."""

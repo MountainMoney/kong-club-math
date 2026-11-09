@@ -23,7 +23,7 @@ PACKAGE_NAME = f"kong_club_math_{VERSION}"
 PACKAGE_DIR = OUT_ROOT / PACKAGE_NAME
 ZIP_PATH = OUT_ROOT / f"{PACKAGE_NAME}.zip"
 
-# The 13 published modes, in index.json order.
+# The 12 published modes, in index.json order.
 REQUIRED_MODES = [
     "base",
     "base_ante",
@@ -37,7 +37,6 @@ REQUIRED_MODES = [
     "bonus_see",
     "bonus_hear",
     "bonus_mystery",
-    "bonus_risky",
 ]
 STAKE_SLUG = "kong-club"
 

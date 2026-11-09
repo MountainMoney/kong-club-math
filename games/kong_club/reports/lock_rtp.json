@@ -93,15 +93,5 @@
       "upgrade_rate": 0.004,
       "pick_speak": 0.05
     }
-  },
-  "bonus_risky": {
-    "cost": 500.0,
-    "rtp": 0.9630000001331681,
-    "probs": {
-      "risky_dead": 0.5,
-      "risky_hear": 0.4,
-      "upgrade_rate": 0.004,
-      "risky_speak": 0.1
-    }
   }
 }

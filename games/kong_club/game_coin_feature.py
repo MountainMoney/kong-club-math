@@ -100,7 +100,6 @@ def _direct_buy(gamestate: "GameExecutables") -> bool:
         "bonus_see",
         "bonus_hear",
         "bonus_mystery",
-        "bonus_risky",
     }
 
 
@@ -112,8 +111,6 @@ def _buy_power_scale(gamestate: "GameExecutables") -> float:
     mode = getattr(gamestate, "betmode", None)
     if variant == "speak" and mode == "bonus_mystery":
         return float(getattr(gamestate.config, "mystery_speak_power_scale", 1.0) or 1.0)
-    if variant == "speak" and mode == "bonus_risky":
-        return float(getattr(gamestate.config, "risky_speak_power_scale", 1.0) or 1.0)
     if variant == "hear" or mode == "bonus_hear":
         return float(getattr(gamestate.config, "hear_power_scale", None) or getattr(gamestate.config, "buy_power_scale", 1.0) or 1.0)
     if variant == "see" or mode == "bonus_see":
@@ -130,8 +127,6 @@ def _buy_coin_weights(gamestate: "GameExecutables", tile_level: int):
     mode = getattr(gamestate, "betmode", None)
     if variant == "speak" and mode == "bonus_mystery":
         table = getattr(gamestate.config, "mystery_speak_coin_weights", None) or table
-    elif variant == "speak" and mode == "bonus_risky":
-        table = getattr(gamestate.config, "risky_speak_coin_weights", None) or table
     weights = table.get(symbol)
     pool = list((getattr(gamestate.config, "coin_values", {}) or {}).get(symbol) or [])
     if not weights or not pool or len(weights) != len(pool):

@@ -174,21 +174,5 @@
     "hear_to_speak_upgrades": 2,
     "hear_books_scanned": 227,
     "coin_cap_hits": 0
-  },
-  {
-    "mode": "bonus_risky",
-    "cost": 500.0,
-    "books": 500,
-    "rtp": 0.963,
-    "hit_rate": 0.499999,
-    "dead_rate": 0.500001,
-    "max_win": 12282.54,
-    "avg_bonus_win": 573.7596,
-    "bonus_books": 250,
-    "speak_direct_avg": 2391.923,
-    "speak_direct_books": 50,
-    "hear_to_speak_upgrades": 2,
-    "hear_books_scanned": 200,
-    "coin_cap_hits": 0
   }
 ]

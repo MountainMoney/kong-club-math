@@ -44,8 +44,6 @@ class GameState(GameStateOverride):
                 self.run_bonus_buy("hear")
             elif self.betmode == "bonus_mystery":
                 self.run_mystery_spin()
-            elif self.betmode == "bonus_risky":
-                self.run_risky_spin()
             else:
                 self.run_base_spin()
             self.check_repeat()
@@ -157,29 +155,6 @@ class GameState(GameStateOverride):
             self.criteria, "see"
         )
         self.run_bonus_buy(variant)
-
-    def run_risky_spin(self):
-        """50% dead / 40% Hear / 10% Speak."""
-        if self.criteria == "risky_hear":
-            self.run_bonus_buy("hear")
-            return
-        if self.criteria == "risky_speak":
-            self.run_bonus_buy("speak")
-            return
-        self.run_gamble_dead_spin()
-
-    def run_gamble_dead_spin(self):
-        """Hard miss: board drops, no clusters, no ST, no bar, no coins."""
-        self.board_activation_fired_this_spin = False
-        self.tumbles_this_spin = 0
-        self.gametype = self.config.basegame_type
-        self.use_reel_family("gamble_dead")
-        self.draw_gamble_dead_board()
-        self.win_data = {"totalWin": 0.0, "wins": []}
-        self.set_end_tumble_event()
-        self.log_spin_end("gamble_dead")
-        self.win_manager.update_gametype_wins(self.gametype)
-        self.evaluate_finalwin()
 
     def run_bonus_buy(self, variant: str):
         self.triggered_freegame = True

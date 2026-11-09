@@ -52,7 +52,6 @@ def get_smoke_distribution(config, mode):
         "bonus_see": "bonus_see",
         "bonus_hear": "bonus_hear",
         "bonus_mystery": "pick_see",
-        "bonus_risky": "risky_dead",
         "hunt_2": "basegame",
     }[mode]
     for bet_mode in config.bet_modes:
@@ -168,7 +167,6 @@ def main():
         "bonus_see",
         "bonus_hear",
         "bonus_mystery",
-        "bonus_risky",
     ]
     sims_by_mode = {mode: 4 for mode in modes}
     results = [run_mode(config, mode, sims_by_mode[mode]) for mode in modes]
