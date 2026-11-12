@@ -156,18 +156,24 @@ def test_reel_strips_are_run_based_and_refill_rules():
     assert "dead_juicy" not in feature_q
     assert abs(feature_q["run"] - 1.0) < 1e-9
     peak_q = {d.get_criteria(): d.get_quota() for d in peak_mode.get_distributions()}
-    assert abs(peak_q["dead_juicy"] - 0.50) < 1e-9
-    assert abs(peak_q["live"] - 0.50) < 1e-9
+    # Book SAMPLING shares (the lookup weights set 50% dead / 1 in 140 Summit per buy).
+    assert abs(peak_q["dead_juicy"] - 0.30) < 1e-9
+    assert abs(peak_q["live"] - 0.60) < 1e-9
+    assert abs(peak_q["summit"] - 0.10) < 1e-9
     assert config.max_activation_coins_by_mode["bonus_hear"] is None
     assert config.max_board_activations_hear == 1
     assert config.hear_coin_cap_boost_chance == 0.0
     assert config.max_activation_coins_by_mode["base"] is None
-    assert config.max_activation_coins_by_mode["base_ante"] is None
+    for ante_name in ("ante_2", "ante_3", "ante_5", "ante_10"):
+        assert config.max_activation_coins_by_mode[ante_name] is None
+    assert "base_ante" not in config.max_activation_coins_by_mode
     assert "REFILL_BONUS" in config.reels
     assert config.tumble_refill_reel_ids["INITIAL_BONUS"] == "REFILL_BONUS"
-    assert config.coin_game_multi_weights == [58, 28, 10, 3, 1, 0]
+    # The 20x clover keeps a small weight (Ryan Q6, locked spec decision 10).
+    assert config.coin_game_multi_weights == [58, 28, 10, 3, 1, 0.25]
+    assert config.coin_game_multi_values[-1] == 20
     assert config.coin_game_coin_weight == 100
-    assert "base_ante" in config.coin_game_power_weights
+    assert "ante_5" in config.coin_game_power_weights and "base_ante" not in config.coin_game_power_weights
     for profile in config.coin_game_power_weights.values():
         # Mode fallback matches bronze; TIER_SHIFT retired.
         assert profile == {"multiplier": 8, "collector": 0, "tier_shift": 0}
@@ -384,18 +390,30 @@ def test_base_game_spin_excludes_coins_and_scatters():
 
 
 def test_bonus_hit_rate_and_ante_cost():
+    """Tiered ante: ante_2/3/5/10 at round prices, same book sampling as base."""
+    from game_criteria import ANTE_TIERS
+
     config = GameConfig()
+    names = {mode.get_name() for mode in config.bet_modes}
+    assert not {"base_ante", "hunt_2", "hunt_3", "hunt_4", "hunt_5", "hunt_6"} & names
+    assert set(ANTE_TIERS) <= names
+    assert {name: tier["cost"] for name, tier in ANTE_TIERS.items()} == {
+        "ante_2": 2.0, "ante_3": 3.0, "ante_5": 5.0, "ante_10": 10.0,
+    }
+    # Every bonus gets the same flat multiplier; higher tiers get more.
+    odds = [tier["odds"] for tier in ANTE_TIERS.values()]
+    assert odds == sorted(odds) and all(o > 1 for o in odds)
     base_mode = next(mode for mode in config.bet_modes if mode.get_name() == "base")
-    ante_mode = next(mode for mode in config.bet_modes if mode.get_name() == "base_ante")
     base_dists = {d.get_criteria(): d.get_quota() for d in base_mode.get_distributions()}
-    ante_dists = {d.get_criteria(): d.get_quota() for d in ante_mode.get_distributions()}
     assert base_dists["freegame"] == config.bonus_hit_rate_base
-    assert ante_dists["freegame"] == config.bonus_hit_rate_ante
-    # Same book sampling; Ante's higher bonus odds live in the lookup weights.
-    assert ante_dists == base_dists
-    assert "cap" not in base_dists and "cap" not in ante_dists
-    assert config.scatter_triggers_ante == config.scatter_triggers
-    assert ante_mode.get_cost() == 1.4
+    assert "cap" not in base_dists
+    for name, tier in ANTE_TIERS.items():
+        mode = next(m for m in config.bet_modes if m.get_name() == name)
+        dists = {d.get_criteria(): d.get_quota() for d in mode.get_distributions()}
+        # Same book sampling; the tier's higher bonus odds live in the lookup weights.
+        assert dists == base_dists
+        assert mode.get_cost() == tier["cost"]
+        assert name in config.base_like_modes and config.progress_thresholds[name] == 10
 
 
 def test_coin_seed_on_land():
@@ -1065,11 +1083,11 @@ def test_natural_power_rolls_vary_with_simulation_seed():
 
 
 def test_extra_chance_rolls_the_same_powers():
-    """base_ante must not fall through to zero power weights."""
+    """Every ante tier must not fall through to zero power weights."""
     from game_coin_feature import _mode_power_weights
 
     gs = state()
-    gs.betmode = "base_ante"
+    gs.betmode = "ante_3"
     weights = _mode_power_weights(gs)
     # Mode fallback matches the bronze row.
     assert weights["multiplier"] == gs.config.coin_game_power_by_tile_level[1]["multiplier"] == 8
@@ -1905,14 +1923,19 @@ def test_peak_spin_can_miss_connections():
         with __import__("contextlib").redirect_stdout(sink):
             gs.run_spin(seed)
         types = [event["type"] for event in gs.book.events]
-        assert "winInfo" not in types, f"seed={seed}: SUMMIT must not pay clusters"
+        assert "winInfo" not in types, f"seed={seed}: Trifecta must not pay clusters"
         assert "boardActivation" not in types, f"seed={seed}: dead_juicy must not activate"
         dead += 1
-        assert "tumbleBoard" not in types, f"seed={seed}: dead SUMMIT must not tumble"
-        gold = next(
+        assert "tumbleBoard" not in types, f"seed={seed}: dead Trifecta must not tumble"
+        lit = next(
             event for event in gs.book.events if event.get("type") == "updateLevelUpTiles"
         )
-        assert all(level == 3 for reel in gold["tileLevels"] for level in reel)
+        lit_count = sum(1 for reel in lit["tileLevels"] for level in reel if level > 0)
+        assert 16 <= lit_count <= 20, f"seed={seed}: partial board lights 16-20 tiles, got {lit_count}"
+        assert all(level in (0, 3) for reel in lit["tileLevels"] for level in reel)
+        # The 500x floor: a dead board pays exactly 500x as a plain win (no coin game).
+        assert abs(gs.book.payout_multiplier - 500.0) < 1e-9, gs.book.payout_multiplier
+        assert "setWin" in types and types[-1] == "finalWin"
         if dead >= 3:
             break
     assert dead >= 3, "need dead PEAK spins to prove clusters are not guaranteed"
@@ -2128,7 +2151,7 @@ def test_activation_waits_until_cascade_idle():
     found_base = 0
     for seed in range(40, 80):
         gs = state()
-        gs.betmode = "base_ante"
+        gs.betmode = "ante_3"
         gs.criteria = "bar_pay"
         sink = __import__("io").StringIO()
         with __import__("contextlib").redirect_stdout(sink):
@@ -2343,25 +2366,59 @@ def test_capped_cluster_wins_are_whole_cents():
 
 
 
-def test_hunt_stops_follow_locked_price_grid():
-    """Locked spec l.38: stop Nx costs N x bet; See/Hear/Speak odds x a/b/c of base.
-    Option (a) + integer rule, Ryan 2026-11-09: whole-number boosts, See 3/5/7/9, L5
-    (hunt_6) costs 18x at base bar pace with whole boosts raised from 32/210/420 to 33/221/420."""
-    from game_criteria import HUNT_LEVELS
+def test_ante_tiers_follow_round_price_table():
+    """Tiered ante (Ryan 2026-11-11): ONE tier table; round prices; Extra Chance and Hunt are gone."""
+    from game_criteria import ANTE_TIERS
 
     config = GameConfig()
-    grid = {
-        "hunt_2": (2.0, (3, 4, 7)),
-        "hunt_3": (3.0, (5, 10, 13)),
-        "hunt_4": (4.0, (7, 10, 18)),
-        "hunt_5": (5.0, (9, 15, 30)),
-        "hunt_6": (18.0, (33, 221, 420)),
-    }
     modes = {mode.get_name(): mode for mode in config.bet_modes}
-    for name, (cost, (see, hear, speak)) in grid.items():
-        assert modes[name].get_cost() == cost, (name, modes[name].get_cost())
-        assert HUNT_LEVELS[name]["boost"] == {"see": see, "hear": hear, "speak": speak}, name
-        assert all(isinstance(v, int) for v in HUNT_LEVELS[name]["boost"].values()), name
+    assert "base_ante" not in modes and not any(name.startswith("hunt_") for name in modes)
+    for name, tier in ANTE_TIERS.items():
+        assert modes[name].get_cost() == tier["cost"], (name, modes[name].get_cost())
+        assert float(tier["cost"]).is_integer(), name  # round prices
+        assert tier["odds"] > 1, name
+
+
+def test_trifecta_partial_boards_floor_and_summit():
+    """Trifecta: 16-20 lit tiles; dead = 500x floor; live pays a coin game; Summit >= 5,000x."""
+    import contextlib
+    import io
+
+    from game_criteria import PEAK_FLOOR_X, PEAK_SUMMIT_MIN_WIN
+
+    seen = {"dead_juicy": 0, "live": 0, "summit": 0}
+    lit_counts = set()
+    for criteria, seeds in (("dead_juicy", range(60_000, 60_012)), ("live", range(61_000, 61_030)),
+                            ("summit", range(62_000, 62_012))):
+        for seed in seeds:
+            gs = state()
+            gs.betmode = "peak_spin"
+            gs.criteria = criteria
+            with contextlib.redirect_stdout(io.StringIO()):
+                gs.run_spin(seed)
+            events = gs.book.events
+            types = [event["type"] for event in events]
+            assert "freeSpinTrigger" not in types, "Trifecta never opens a bonus"
+            tiles = next(e for e in events if e["type"] == "updateLevelUpTiles")["tileLevels"]
+            lit = sum(1 for reel in tiles for level in reel if level > 0)
+            assert 16 <= lit <= 20, (criteria, seed, lit)
+            lit_counts.add(lit)
+            pay = float(gs.book.payout_multiplier)
+            if criteria == "dead_juicy":
+                assert pay == PEAK_FLOOR_X and "boardActivation" not in types
+            elif criteria == "live":
+                assert "boardActivation" in types and pay > 0
+                # Only lit tiles flip.
+                activation = next(e for e in events if e["type"] == "boardActivation")
+                first_round = [i for i in activation["coinFeature"]["items"] if i.get("round") == 1]
+                assert len(first_round) == lit, (seed, len(first_round), lit)
+            else:
+                assert "boardActivation" in types
+                assert pay >= PEAK_SUMMIT_MIN_WIN - 1e-9 and pay <= gs.config.wincap + 1e-9
+            seen[criteria] += 1
+    assert all(seen.values()), seen
+    assert len(lit_counts) >= 3, f"lit counts should vary: {sorted(lit_counts)}"
+
 
 def test_max_win_counts_in_whole_cents():
     """A float total a hair under 25,000x is the max win; the bonus must stop."""
@@ -2445,7 +2502,8 @@ def main():
     test_hear_bonus_allows_chained_activations_in_one_spin()
     test_hear_bonus_caps_chained_activations_at_three()
     test_bonus_entry_starts_with_empty_tiles()
-    test_hunt_stops_follow_locked_price_grid()
+    test_ante_tiers_follow_round_price_table()
+    test_trifecta_partial_boards_floor_and_summit()
     test_max_win_counts_in_whole_cents()
     print("test_scratch_rebuild: all passed")
 

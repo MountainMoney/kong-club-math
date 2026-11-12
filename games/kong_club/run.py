@@ -41,12 +41,10 @@ if __name__ == "__main__":
     profiling = False
     num_sim_args = {
         "base": int(base_sims),
-        "base_ante": int(base_sims),
-        "hunt_2": int(sims_per_mode),
-        "hunt_3": int(sims_per_mode),
-        "hunt_4": int(sims_per_mode),
-        "hunt_5": int(sims_per_mode),
-        "hunt_6": int(sims_per_mode),
+        "ante_2": int(sims_per_mode),
+        "ante_3": int(sims_per_mode),
+        "ante_5": int(sims_per_mode),
+        "ante_10": int(sims_per_mode),
         "feature_spin": int(sims_per_mode),
         "peak_spin": int(sims_per_mode),
         "bonus_see": int(sims_per_mode),
@@ -64,7 +62,7 @@ if __name__ == "__main__":
         "run_format_checks": False,
     }
 
-    print(f"Kong Club sims: base/ante {base_sims}, other modes {sims_per_mode} (batch={batching_size}, threads={num_threads})")
+    print(f"Kong Club sims: base {base_sims}, other modes {sims_per_mode} (batch={batching_size}, threads={num_threads})")
 
     config = GameConfig()
     gamestate = GameState(config)

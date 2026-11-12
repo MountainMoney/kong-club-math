@@ -883,6 +883,23 @@ class GameExecutables(GameCalculations):
                 self.seed_tile_to_level(reel, row, gold)
         update_tile_event(self)
 
+    def seed_peak_lit_tiles(self, lit_count: int):
+        """Trifecta: `lit_count` random tiles start gold (level 3); the rest stay plain.
+
+        Partial boards (16-20 of 30) replace the retired all-gold board. Only lit
+        tiles flip in the coin game. Cluster pay is never used in this mode.
+        """
+        gold = int(self.config.max_tile_level)
+        cells = [
+            (reel, row)
+            for reel in range(self.config.num_reels)
+            for row in range(self.config.num_rows[reel])
+        ]
+        lit = random.sample(cells, max(1, min(int(lit_count), len(cells))))
+        for reel, row in lit:
+            self.seed_tile_to_level(reel, row, gold)
+        update_tile_event(self)
+
     def prepare_landed_specials(self, initial_fill=False):
         """Seed tiles + assign coin values when CB/CS/CG land."""
         self.get_special_symbols_on_board()

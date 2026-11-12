@@ -1,6 +1,6 @@
 """Stake criteria for the 2026-11-04 locked spec.
 
-Ante is base_ante at 1.4x. Hunt stops are ante-style modes (hunt_2..hunt_5).
+Ante is a tiered toggle (ante_2 / ante_3 / ante_5 / ante_10, see ANTE_TIERS).
 Feature Spin is feature_spin. Trifecta is peak_spin. Direct buys are
 bonus_see / bonus_hear. Mystery is bonus_mystery (47/43/10 See/Hear/Speak).
 Speak No Evil is the variant name `speak` (formerly Madness).
@@ -12,10 +12,6 @@ from __future__ import annotations
 FEATURE_DEAD_QUOTA = 0.0
 FEATURE_RUN_QUOTA = 1.0
 
-# Trifecta: 50% dead, 50% all-gold connect + one coin game.
-PEAK_DEAD_QUOTA = 0.50
-PEAK_LIVE_QUOTA = 0.50
-
 # Forced max-win books are omitted at 500 sims. A 1-in-a-million cap quota
 # still reserves a book under the sim splitter and would dominate RTP.
 BASE_CAP_QUOTA = 0.0
@@ -25,13 +21,7 @@ SEE_CAP_QUOTA = 0.0
 HEAR_CAP_QUOTA = 0.0
 GAMBLE_CAP_QUOTA = 0.0
 
-# Ante identity at 96.3%: base freegame 1/260, ante exactly twice that, cost 1.4.
-# S + p*(F-S) = 0.963 and S + 2p*(F-S) = 1.4*0.963, with p = 1/260.
 TARGET_RTP = 0.963
-TARGET_BASE_SPIN_EV = 0.5778
-# E[freegame] - S. Ante stays at twice the base trigger rate.
-# Gap is refreshed from the See-heavy sample (gold-lean coin games).
-TARGET_BONUS_GAP = 200.0
 SPEAK_DIRECT_MIN_WIN = 1000.0
 
 # Mystery Bonus: guaranteed 47% See / 43% Hear / 10% Speak (Ryan 2026-11-09, item 8:
@@ -40,49 +30,40 @@ MYSTERY_SEE_QUOTA = 0.47
 MYSTERY_HEAR_QUOTA = 0.43
 MYSTERY_SPEAK_QUOTA = 0.10
 
-# Hunt slider (locked spec l.38; mode_spec 2026-11-03 "Hunt L1-4 locked"). Each stop
-# is written "Nx a/b/c": the spin costs N x bet, and the See / Hear / Speak trigger
-# odds are a / b / c times the base game's. Hunt boosts scatters only, not the coin
-# game. The five stops map 1:1 onto hunt_2..hunt_6 (hunt_6 = L5).
-# L1 follows the locked spec (3/5/10); mode_spec 2026-11-03 wrote 3/3/5.
-# Option (a), Ryan 2026-11-09, with the integer rule (10:02): See boosts 3/5/7/9 (the 8.5 was
-# the 5x stop's See, raised to 9); Hear/Speak are the whole-number roundings of the smallest
-# change that lands each stop on 96.3% (proposed 5/10, 6/10, 10/18, 15/30). The last few
-# hundredths of a point are closed by each stop's bar-fill pace in scripts/fit_rebalance.py.
-# hunt_6 = Hunt L5 (added 2026-11-09), price 18x. Ryan 2026-11-09 12:47: L5 runs at the
-# base bar pace and reaches 96.3% only by raising its whole-number boosts above the spec
-# 32/210/420. 33/221/420 is the most even raise that lands exactly on 96.300% (strict
-# proportional rounding 33/217/433 would give ~96.318%); see scripts/fit_rebalance.py.
-HUNT_LEVELS = {
-    "hunt_2": {"cost": 2.0, "boost": {"see": 3, "hear": 4, "speak": 7}},
-    "hunt_3": {"cost": 3.0, "boost": {"see": 5, "hear": 10, "speak": 13}},
-    "hunt_4": {"cost": 4.0, "boost": {"see": 7, "hear": 10, "speak": 18}},
-    "hunt_5": {"cost": 5.0, "boost": {"see": 9, "hear": 15, "speak": 30}},
-    "hunt_6": {"cost": 18.0, "boost": {"see": 33, "hear": 221, "speak": 420}},
+# Tiered ante (Ryan, Nov 11 2026): ONE ante toggle with a level picker. It replaces Extra Chance
+# (base_ante, 1.4x) and The Hunt (hunt_2..hunt_6), both removed. Each tier is its own bet mode.
+# `cost` is the ROUND price in bets per spin. `odds` is the flat multiplier on the trigger
+# odds of EVERY bonus (See, Hear and Speak alike), solved so the tier holds 96.3% at the
+# base game's bar-fill pace (RTP is linear in this multiplier). The fitter reports the exact
+# value; this table holds it to one decimal and the bar-fill pace closes the last hundredths
+# (scripts/fit_rebalance.py). This table is the only place the tiers live: swap prices or
+# multipliers here and refit.
+ANTE_TIERS = {
+    "ante_2": {"cost": 2.0, "odds": 2.9},
+    "ante_3": {"cost": 3.0, "odds": 4.8},
+    "ante_5": {"cost": 5.0, "odds": 8.7},
+    "ante_10": {"cost": 10.0, "odds": 18.2},
 }
-HUNT_COSTS = {name: level["cost"] for name, level in HUNT_LEVELS.items()}
+ANTE_COSTS = {name: tier["cost"] for name, tier in ANTE_TIERS.items()}
 SCATTER_COUNT_VARIANT = {3: "see", 4: "hear", 5: "speak"}
 
+# Trifecta (peak_spin), locked 2026-11-09 and priced 1,000x by Ryan 2026-11-11.
+# 50% of buys are dead boards; a dead board pays the 500x floor (no coin game spins).
+# The live half plays one coin game on a partial board of 16-20 lit tiles. "Summit" is
+# the top tier: 1 in 140 PER BUY (out of all Trifecta buys, dead ones included), a coin
+# game on a rich prize table, paid as one total (board + coin game) capped at 25,000x.
+PEAK_COST = 1000.0
+PEAK_DEAD_SHARE = 0.50
+PEAK_FLOOR_X = 500.0
+PEAK_SUMMIT_ONE_IN = 140
+PEAK_LIT_MIN = 16
+PEAK_LIT_MAX = 20
+# Book SAMPLING shares only (the lookup weights set the real odds above): 500 books split
+# 150 dead / 300 live / 50 Summit, so each of the five lit counts is sampled evenly.
+PEAK_BOOK_QUOTAS = {"dead_juicy": 0.30, "live": 0.60, "summit": 0.10}
+# Summit books are rejected below this total, so Summit always reads as a top tier.
+PEAK_SUMMIT_MIN_WIN = 5000.0
 
-def hunt_scatter_triggers(base_triggers: dict[int, float], mode: str) -> dict[int, float]:
-    """Base scatter-count mix with each bonus type scaled by its Hunt boost."""
-    boost = HUNT_LEVELS[mode]["boost"]
-    return {
-        count: float(weight) * boost[SCATTER_COUNT_VARIANT.get(count, "speak")]
-        for count, weight in base_triggers.items()
-    }
-
-
-def hunt_odds_factor(base_triggers: dict[int, float], mode: str) -> float:
-    """Overall bonus-odds multiplier vs base: the boosts weighted by the base mix."""
-    total = float(sum(base_triggers.values())) or 1.0
-    return sum(hunt_scatter_triggers(base_triggers, mode).values()) / total
-
-
-def hunt_freegame_quota(cost: float) -> float:
-    """Bonus rate that keeps a hunt stop on the ante identity (same S and F)."""
-    quota = (TARGET_RTP * float(cost) - TARGET_BASE_SPIN_EV) / TARGET_BONUS_GAP
-    return max(0.002, min(0.85, quota))
 
 LEGACY_FEATURE = "feature_spin"
 LEGACY_PEAK = "peak_spin"
@@ -113,7 +94,12 @@ def feature_bucket_ok(bucket: str, pay: float, tumbles: int) -> bool:
 
 def peak_bucket_ok(bucket: str, pay: float, tumbles: int, wincap: float) -> bool:
     if bucket == "dead_juicy":
-        return pay <= 1e-9 and tumbles <= 0
+        # Dead board: no connection, no coin game; it pays exactly the 500x floor.
+        return abs(pay - PEAK_FLOOR_X) < 1e-6 and tumbles <= 0
+    if bucket == "summit":
+        return pay + 1e-9 >= PEAK_SUMMIT_MIN_WIN
+    if bucket == "live":
+        return pay > 0 and tumbles >= 1
     if bucket in ("nibble", "run", "clip", "tease"):
         return pay > 0
     if bucket == "cap":

@@ -50,6 +50,13 @@ def main() -> None:
         hit_w = sum(weight for _sid, weight, payout in rows if payout > 0)
         dead_w = sum(weight for _sid, weight, payout in rows if payout <= 0)
         max_x = max(payout for _sid, _weight, payout in rows) / 100.0
+        # Trifecta: dead boards pay the 500x floor (so "dead" above is 0); Summit is its own tier.
+        floor_w = sum(
+            weight for sid, weight, _pay in rows if by_id[sid].get("criteria") == "dead_juicy"
+        )
+        summit_w = sum(
+            weight for sid, weight, _pay in rows if by_id[sid].get("criteria") == "summit"
+        )
         caps = 0
         upgrades = 0
         hear_books = 0
@@ -90,11 +97,20 @@ def main() -> None:
             "hear_books_scanned": hear_books,
             "coin_cap_hits": caps,
         }
+        if name == "peak_spin":
+            row["floor_board_rate"] = round(floor_w / total_w, 6)
+            row["summit_rate"] = round(summit_w / total_w, 6)
+            row["summit_one_in"] = round(total_w / summit_w, 2) if summit_w else None
         report.append(row)
         print(
             f"{name:14} cost {cost:10.4f}  RTP {rtp*100:7.3f}%  hit {row['hit_rate']*100:6.2f}%  "
             f"dead {row['dead_rate']*100:6.2f}%  max {max_x:8.1f}x  books {len(books)}  caps {caps}"
         )
+        if name == "peak_spin":
+            print(
+                f"{'':14} floor boards {row['floor_board_rate']*100:6.2f}% (500x)  "
+                f"summit {row['summit_rate']*100:6.3f}% (1 in {row['summit_one_in']})"
+            )
     out = GAME / "reports" / "locked_spec_963.json"
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("wrote", out)

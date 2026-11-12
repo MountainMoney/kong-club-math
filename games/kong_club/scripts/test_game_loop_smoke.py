@@ -127,7 +127,8 @@ def smoke_feature_spin() -> None:
 def smoke_base_modes() -> None:
     for mode, criteria, seeds in (
         ("base", "basegame", range(1, 21)),
-        ("base_ante", "basegame", range(1, 16)),
+        ("ante_2", "basegame", range(1, 16)),
+        ("ante_10", "basegame", range(1, 16)),
         ("base", "freegame", range(100, 106)),
     ):
         for seed in seeds:
@@ -146,6 +147,7 @@ def smoke_peak_spin() -> None:
     for criteria, seeds in (
         ("dead_juicy", range(1, 16)),
         ("live", range(1, 16)),
+        ("summit", range(1, 8)),
     ):
         for seed in seeds:
             gs, book = run_book("peak_spin", criteria, seed)
@@ -154,6 +156,8 @@ def smoke_peak_spin() -> None:
             assert "setTotalWin" in types, f"{label}: missing setTotalWin"
             assert "freeSpinTrigger" not in types, f"{label}: Trifecta must not open a bonus"
             assert "winInfo" not in types, f"{label}: Peak must not pay clusters"
+            if criteria == "dead_juicy":
+                assert abs(float(book.payout_multiplier) - 500.0) < 1e-6, f"{label}: dead board pays the 500x floor"
             if "boardActivation" in types:
                 saw_connect = True
                 assert "tumbleBoard" not in types, f"{label}: Peak must not cascade"

@@ -12,7 +12,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from reweight_lut import MODE_COSTS, PUBLISH, read_lut
+from reweight_lut import PUBLISH, read_lut
 
 GAME_DIR = Path(__file__).resolve().parent
 MIN_UNIQUE_PAYOUTS = 1_200
@@ -20,7 +20,8 @@ MIN_TOP_PAYOUT_COUNT = 1_000
 
 
 def analyze_modes(modes: list[str] | None = None) -> dict:
-    modes = modes or list(MODE_COSTS.keys())
+    # The mode list is whatever index.json publishes (reweight_lut.MODE_COSTS is a stale legacy list).
+    modes = modes or [m["name"] for m in json.loads((PUBLISH / "index.json").read_text(encoding="utf-8"))["modes"]]
     combined = Counter()
     per_mode = {}
 

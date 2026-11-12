@@ -7,40 +7,28 @@
             "weights": "lookUpTable_base_0.csv"
         },
         {
-            "name": "base_ante",
-            "cost": 1.4,
-            "events": "books_base_ante.jsonl.zst",
-            "weights": "lookUpTable_base_ante_0.csv"
-        },
-        {
-            "name": "hunt_2",
+            "name": "ante_2",
             "cost": 2.0,
-            "events": "books_hunt_2.jsonl.zst",
-            "weights": "lookUpTable_hunt_2_0.csv"
+            "events": "books_ante_2.jsonl.zst",
+            "weights": "lookUpTable_ante_2_0.csv"
         },
         {
-            "name": "hunt_3",
+            "name": "ante_3",
             "cost": 3.0,
-            "events": "books_hunt_3.jsonl.zst",
-            "weights": "lookUpTable_hunt_3_0.csv"
+            "events": "books_ante_3.jsonl.zst",
+            "weights": "lookUpTable_ante_3_0.csv"
         },
         {
-            "name": "hunt_4",
-            "cost": 4.0,
-            "events": "books_hunt_4.jsonl.zst",
-            "weights": "lookUpTable_hunt_4_0.csv"
-        },
-        {
-            "name": "hunt_5",
+            "name": "ante_5",
             "cost": 5.0,
-            "events": "books_hunt_5.jsonl.zst",
-            "weights": "lookUpTable_hunt_5_0.csv"
+            "events": "books_ante_5.jsonl.zst",
+            "weights": "lookUpTable_ante_5_0.csv"
         },
         {
-            "name": "hunt_6",
-            "cost": 18.0,
-            "events": "books_hunt_6.jsonl.zst",
-            "weights": "lookUpTable_hunt_6_0.csv"
+            "name": "ante_10",
+            "cost": 10.0,
+            "events": "books_ante_10.jsonl.zst",
+            "weights": "lookUpTable_ante_10_0.csv"
         },
         {
             "name": "feature_spin",
@@ -50,7 +38,7 @@
         },
         {
             "name": "peak_spin",
-            "cost": 1083.0,
+            "cost": 1000.0,
             "events": "books_peak_spin.jsonl.zst",
             "weights": "lookUpTable_peak_spin_0.csv"
         },

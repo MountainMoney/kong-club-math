@@ -46,13 +46,13 @@ def cvar(values, pct):
 def get_smoke_distribution(config, mode):
     preferred = {
         "base": "basegame",
-        "base_ante": "basegame",
+        "ante_2": "basegame",
+        "ante_10": "basegame",
         "feature_spin": "run",
         "peak_spin": "live",
         "bonus_see": "bonus_see",
         "bonus_hear": "bonus_hear",
         "bonus_mystery": "pick_see",
-        "hunt_2": "basegame",
     }[mode]
     for bet_mode in config.bet_modes:
         if bet_mode.get_name() == mode:
@@ -160,8 +160,8 @@ def main():
     config = GameConfig()
     modes = [
         "base",
-        "base_ante",
-        "hunt_2",
+        "ante_2",
+        "ante_10",
         "feature_spin",
         "peak_spin",
         "bonus_see",

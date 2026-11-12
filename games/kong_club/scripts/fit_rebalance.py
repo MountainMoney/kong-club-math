@@ -1,24 +1,24 @@
 """Plain-pay rebalance: lookup weights from design odds, not from reshaping big books.
 
 Every book belongs to a class (plain spin, bar fill, See / Hear / Speak bonus, ...).
-A class's probability comes from the design below. Organic bonuses (base, Ante, Hunt)
-and bought bonuses are separate classes. Inside a class every book starts
+A class's probability comes from the design below. Organic bonuses (base and the ante
+tiers) and bought bonuses are separate classes. Inside a class every book starts
 with the same weight; a mild calibration (books on one side of the class mean lose at
 most MAX_TILT of their weight, never gained by single books) moves each mode's sample
 to the pooled class mean measured over all modes, so every mode prices the same game.
 
 Design (levers, in order of preference already applied in game_config):
-  * Base See / Hear / Speak trigger odds: chosen so the locked Hunt grid (costs 2/3/4/5,
-    design boosts 3/5/10, 5/6/10, 7/10/18, 8.5/15/30, frozen in DESIGN_GRID) lands as close to 96.3% as it can.
+  * Base See / Hear / Speak trigger odds are fixed design numbers (BASE_ODDS_ONE_IN).
   * Base bar-fill rate: solved so base returns 96.3% (plain cluster pay is locked).
-  * Ante (1.4x): odds multiplier locked at 1.8108; Ante's own bar-fill pace lands it on 96.3%.
-  * Hunt: base odds x whole-number boosts (game_criteria.HUNT_LEVELS); each stop's bar-fill
-    pace is solved so the stop lands on 96.3% (option (a) + integer rule, 2026-11-09).
-    hunt_6 = L5: 18x at the base bar pace with boosts 33/221/420 held (Ryan 2026-11-09
-    16:3x); its RTP is reported, not forced to 96.3%. The boost search is info only.
-  * Buys / Feature / Trifecta: fixed whole-number prices (FIXED_PRICES, item 8); each class
-    is calibrated toward price x 96.3% within MAX_TILT. Modes without a fixed price use
-    class EV / 0.963 rounded to a whole number.
+  * Tiered ante (game_criteria.ANTE_TIERS, Ryan 2026-11-11): round prices 2x/3x/5x/10x.
+    Each tier multiplies the trigger odds of every bonus by one whole number; its own
+    bar-fill pace is the free lever that lands the tier on exactly 96.3%. The report
+    also gives the exact (real-valued) multiplier that would hold the base bar pace.
+  * Buys / Feature: fixed whole-number prices (FIXED_PRICES, item 8); each class
+    is calibrated toward price x 96.3% within MAX_TILT.
+  * Trifecta (peak_spin): exactly 1,000x. 50% of buys are dead boards that pay the 500x
+    floor; Summit is 1 in 140 PER BUY; the live half takes the rest, and its lit-count
+    weights (16..20 lit tiles, one tilt parameter) are solved so the mode lands on 96.3%.
 Usage: fit_rebalance.py [--write]   (without --write: report only)
 """
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -34,48 +35,36 @@ import zstandard
 
 GAME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GAME))
-from game_criteria import HUNT_LEVELS  # noqa: E402
+from game_criteria import (  # noqa: E402
+    ANTE_TIERS,
+    PEAK_COST,
+    PEAK_DEAD_SHARE,
+    PEAK_FLOOR_X,
+    PEAK_LIT_MAX,
+    PEAK_LIT_MIN,
+    PEAK_SUMMIT_ONE_IN,
+)
 
 PUBLISH = GAME / "library" / "publish_files"
 TARGET = 0.963
 TOTAL = 10**12
 MAX_TILT = 0.5
 WINCAP = 25000.0
-ANTE_COST = 1.4
-# Ante's bonus-odds multiplier is locked (Ryan 2026-11-09); Ante lands on 96.3% with
-# its own bar-fill pace instead.
-ANTE_ODDS_MULTIPLIER = 1.8107745069496515
-# L5 (hunt_6) keeps the base bar pace; it reaches 96.3% only by raising its whole-number
-# boosts above the spec values (Ryan 2026-11-09 12:47).
-L5_SPEC_BOOST = {"see": 32, "hear": 210, "speak": 420}
-BAR_PACE_LEVER = {"hunt_2", "hunt_3", "hunt_4", "hunt_5"}
-BASE_LIKE = ["base", "base_ante", *HUNT_LEVELS]
-# Class means are pooled over the modes the design was fitted on. hunt_6 (L5, added
-# 2026-11-09) is calibrated to the same means but not pooled, so adding it moves no
-# other mode's lookup table.
-POOL_MODES = {"base", "base_ante", "hunt_2", "hunt_3", "hunt_4", "hunt_5"}
-# Search box for organic Hear / Speak odds in base (1 in N spins).
-HEAR_ONE_IN = (20_000, 100_000)
-SPEAK_ONE_IN = (200_000, 2_000_000)
-# The locked grid cannot put all four stops on 96.3% at once (5x has See 8.5, below
-# the 2*cost-1 = 9 the first three stops follow). The base odds are fitted to 2x-4x;
-# 5x is reported with its gap.
-DESIGN_LEVELS = ("hunt_2", "hunt_3", "hunt_4")
-# Fixed buy prices (Ryan 2026-11-09, item 8): no longer solved. Each mode's classes are
-# calibrated (within MAX_TILT) to price x 96.3%; a mode that can't get there is not clean.
+BASE_LIKE = ["base", *ANTE_TIERS]
+# Class means are pooled over the base-like modes.
+POOL_MODES = set(BASE_LIKE)
+# Base trigger odds (1 in N spins), fixed design numbers (the old values were solved
+# against the retired Hunt grid; See 1 in 399.5 -> 400, Hear and Speak unchanged).
+BASE_ODDS_ONE_IN = {"see": 400.0, "hear": 98_000.0, "speak": 2_000_000.0}
+# Fixed buy prices (Ryan 2026-11-09, item 8; Trifecta 1,000x Ryan 2026-11-11): no longer
+# solved. Each mode's classes are calibrated (within MAX_TILT) to price x 96.3%; a mode
+# that can't get there is not clean.
 FIXED_PRICES = {
     "feature_spin": 60.0,
-    "peak_spin": 1000.0,
+    "peak_spin": PEAK_COST,
     "bonus_see": 150.0,
     "bonus_hear": 250.0,
     "bonus_mystery": 500.0,
-}
-# Base odds stay fitted to the boost grid as proposed (2026-11-03), not to the tuned
-# boosts below, so retuning Hunt never moves base, Ante or any other mode.
-DESIGN_GRID = {
-    "hunt_2": {"cost": 2.0, "boost": {"see": 3.0, "hear": 5.0, "speak": 10.0}},
-    "hunt_3": {"cost": 3.0, "boost": {"see": 5.0, "hear": 6.0, "speak": 10.0}},
-    "hunt_4": {"cost": 4.0, "boost": {"see": 7.0, "hear": 10.0, "speak": 18.0}},
 }
 
 
@@ -111,7 +100,7 @@ def book_class(mode: str, book: dict) -> str:
     if mode == "feature_spin":
         return "feature"
     if mode == "peak_spin":
-        return {"dead_juicy": "dead", "live": "live"}[crit]
+        return {"dead_juicy": "dead", "live": "live", "summit": "summit"}[crit]
     raise ValueError(mode)
 
 
@@ -188,25 +177,87 @@ def stats(rows, cost):
     }
 
 
-def solve_design(E):
-    """Base odds by type: minimise the worst miss over DESIGN_LEVELS inside the box."""
-    best = None
-    for hear_n in range(HEAR_ONE_IN[0], HEAR_ONE_IN[1] + 1, 2_000):
-        for speak_n in range(SPEAK_ONE_IN[0], SPEAK_ONE_IN[1] + 1, 50_000):
-            ch, ck = E["hear"] / hear_n, E["speak"] / speak_n
-            for i in range(0, 2001):
-                cs = 0.2 + i * 0.0002
-                worst = 0.0
-                for name in DESIGN_LEVELS:
-                    lvl = DESIGN_GRID[name]
-                    b, c = lvl["boost"], lvl["cost"]
-                    rtp = (TARGET + (b["see"] - 1) * cs + (b["hear"] - 1) * ch + (b["speak"] - 1) * ck) / c
-                    worst = max(worst, abs(rtp - TARGET))
-                if best is None or worst < best[0] - 1e-12:
-                    best = (worst, cs, hear_n, speak_n)
-    _w, cs, hear_n, speak_n = best
-    q = {"see": cs / E["see"], "hear": 1 / hear_n, "speak": 1 / speak_n}
-    return q
+def lit_count(book: dict) -> int:
+    """Lit tiles on a Trifecta book (first updateLevelUpTiles event)."""
+    for event in book.get("events", []):
+        if event.get("type") == "updateLevelUpTiles":
+            return sum(1 for reel in event["tileLevels"] for level in reel if level > 0)
+    raise ValueError(f"book {book.get('id')} has no tile event")
+
+
+def fit_peak(books: list[dict]):
+    """Trifecta weights. Dead 50% (all 500x), Summit 1 in 140 per buy, live gets the rest.
+
+    Lit counts k (16..20) start equally likely; the live half's share for each is
+    w_k ~ exp(t * (k - 18)) and the single tilt t is solved so the mode lands on exactly
+    96.3% of the 1,000x price. Inside a lit count every book has the same weight.
+    """
+    dead = [(int(b["id"]), int(b["payoutMultiplier"])) for b in books if b["criteria"] == "dead_juicy"]
+    summit = [(int(b["id"]), int(b["payoutMultiplier"])) for b in books if b["criteria"] == "summit"]
+    live_books = [b for b in books if b["criteria"] == "live"]
+    live = [(int(b["id"]), int(b["payoutMultiplier"]), lit_count(b)) for b in live_books]
+    p_dead = PEAK_DEAD_SHARE
+    p_summit = 1.0 / PEAK_SUMMIT_ONE_IN
+    p_live = 1.0 - p_dead - p_summit
+    summit_mean = mean([pay / 100 for _s, pay in summit])
+    dead_mean = mean([pay / 100 for _s, pay in dead])
+    target_live = (TARGET * PEAK_COST - p_dead * dead_mean - p_summit * summit_mean) / p_live
+    by_k: dict[int, list[float]] = defaultdict(list)
+    for _sid, pay, k in live:
+        by_k[k].append(pay / 100)
+    k_mean = {k: mean(v) for k, v in sorted(by_k.items())}
+    k_n = {k: len(v) for k, v in sorted(by_k.items())}
+
+    def kweights(t: float) -> dict[int, float]:
+        return {k: math.exp(t * (k - 18)) for k in k_n}
+
+    def live_mean(t: float) -> float:
+        w = kweights(t)
+        return sum(w[k] * k_mean[k] for k in k_n) / sum(w.values())
+
+    lo, hi = -8.0, 8.0
+    feasible = live_mean(lo) <= target_live <= live_mean(hi)
+    if feasible:
+        for _ in range(200):
+            mid = (lo + hi) / 2
+            if live_mean(mid) < target_live:
+                lo = mid
+            else:
+                hi = mid
+    t = (lo + hi) / 2 if feasible else (lo if target_live < live_mean(0) else hi)
+    w_k = kweights(t)
+    share_k = {k: w_k[k] / sum(w_k.values()) for k in w_k}  # share of the live half per lit count
+    rows = []
+    for sid, pay in dead:
+        rows.append((sid, max(1, round(p_dead * TOTAL / len(dead))), pay))
+    for sid, pay in summit:
+        rows.append((sid, max(1, round(p_summit * TOTAL / len(summit))), pay))
+    for sid, pay, k in live:
+        # share_k[k] is this lit count's share of the live half, split over its books.
+        rows.append((sid, max(1, round(p_live * TOTAL * share_k[k] / k_n[k])), pay))
+    info = {
+        "p_dead": p_dead,
+        "p_summit": p_summit,
+        "p_live": p_live,
+        "dead_books": len(dead),
+        "summit_books": len(summit),
+        "live_books": len(live),
+        "floor_x": PEAK_FLOOR_X,
+        "dead_all_floor": all(pay == int(PEAK_FLOOR_X * 100) for _s, pay in dead),
+        "summit_mean": summit_mean,
+        "summit_min": min(pay for _s, pay in summit) / 100,
+        "summit_max": max(pay for _s, pay in summit) / 100,
+        "summit_cap_books": sum(1 for _s, pay in summit if pay >= WINCAP * 100),
+        "live_target_mean": target_live,
+        "live_equal_weight_mean": mean([pay / 100 for _s, pay, _k in live]),
+        "live_uniform_k_mean": mean(list(k_mean.values())),
+        "lit_count_book_mean": k_mean,
+        "lit_count_books": k_n,
+        "tilt_t": t,
+        "lit_count_weights_of_live_half": share_k,
+        "tilt_feasible": feasible,
+    }
+    return rows, info
 
 
 def main(write: bool) -> None:
@@ -221,51 +272,60 @@ def main(write: bool) -> None:
             if cls in ("see", "hear", "speak", "bar", "plain") and (m in POOL_MODES or m not in BASE_LIKE):
                 # Organic bonuses (base-like modes, trigger spin included) and bought
                 # bonuses are pooled apart: they are not the same payout distribution.
+                if m == "peak_spin":
+                    continue
                 key = cls if (m in BASE_LIKE or cls not in ("see", "hear", "speak")) else f"buy_{cls}"
                 pooled[key].append(int(b["payoutMultiplier"]) / 100)
     E = {k: mean(v) for k, v in pooled.items()}
     E["dead"] = 0.0
-    q = solve_design(E)
+    q = {v: 1.0 / n for v, n in BASE_ODDS_ONE_IN.items()}
     Q = sum(q.values())
     bon = sum(q[v] * E[v] for v in q)
     p_bar = (TARGET - bon - (1 - Q) * E["plain"]) / (E["bar"] - E["plain"])
-    ante_m = ANTE_ODDS_MULTIPLIER
-    design = {"E": E, "pooled_n": {k: len(v) for k, v in pooled.items()}, "base_odds_one_in": {k: 1 / v for k, v in q.items()},
-              "bar_one_in": 1 / p_bar if p_bar > 0 else None, "ante_odds_multiplier": ante_m}
+    design = {"E": E, "pooled_n": {k: len(v) for k, v in pooled.items()},
+              "base_odds_one_in": dict(BASE_ODDS_ONE_IN),
+              "bar_one_in": 1 / p_bar if p_bar > 0 else None}
     prices = json.loads((GAME / "mode_prices.json").read_text())
     old_prices = dict(prices)
     out = {}
-    hunt_bar = {}
+    ante_report = {}
+    peak_info = None
     for m in modes:
         cls = classes[m]
+        peak_rows = None
         if m in BASE_LIKE:
-            mult = {"base": {v: 1.0 for v in q}, "base_ante": {v: ante_m for v in q}}.get(m) or HUNT_LEVELS[m]["boost"]
-            probs = {v: q[v] * mult[v] for v in q}
+            mult = {"base": 1.0}.get(m, ANTE_TIERS.get(m, {}).get("odds"))
+            probs = {v: q[v] * mult for v in q}
             probs["bar"] = p_bar
             probs["plain"] = 1 - sum(probs.values())
             targets = {k: E[k] for k in probs}
-            cost = {"base": 1.0, "base_ante": ANTE_COST}.get(m) or HUNT_LEVELS[m]["cost"]
+            cost = 1.0 if m == "base" else ANTE_TIERS[m]["cost"]
+        elif m == "peak_spin":
+            cost = FIXED_PRICES[m]
+            peak_rows, peak_info = fit_peak(books[m])
+            targets, probs = {}, {}
         else:
             fixed = {
                 "bonus_see": {"see": 1.0},
                 "bonus_hear": {"hear": 1.0},
                 "bonus_mystery": {"see": 0.47, "hear": 0.43, "speak": 0.10},
                 "feature_spin": {"feature": 1.0},
-                "peak_spin": {"dead": 0.5, "live": 0.5},
             }[m]
             probs = dict(fixed)
             own = {k: mean([p / 100 for _s, p in cls[k]]) for k in cls}
             base_t = {k: (E[f"buy_{k}"] if f"buy_{k}" in E else own[k]) for k in probs}
             ev = sum(probs[k] * base_t[k] for k in probs)
-            step = 1.0  # whole-number prices (Ryan 2026-11-09)
-            cost = FIXED_PRICES.get(m, round(ev / TARGET / step) * step)
+            cost = FIXED_PRICES[m]
             f = cost * TARGET / ev
             targets = {k: base_t[k] * f for k in probs}
-        rows, notes, clean = build_rows(cls, probs, targets)
-        if m in ("base", "base_ante"):
+        if peak_rows is not None:
+            rows, notes, clean = peak_rows, {"peak": peak_info}, peak_info["tilt_feasible"]
+        else:
+            rows, notes, clean = build_rows(cls, probs, targets)
+        if m in BASE_LIKE:
             # Classes whose sample could not reach the pooled mean within MAX_TILT keep
             # their achieved mean; the mode's free lever absorbs the difference
-            # (base: bar-fill rate; Ante: its own bar-fill rate, multiplier locked).
+            # (bar-fill rate; the ante tiers' odds multipliers stay whole numbers).
             A = {k: v["achieved"] for k, v in notes.items()}
             if m == "base":
                 bon_a = sum(q[v] * A[v] for v in q)
@@ -274,59 +334,28 @@ def main(write: bool) -> None:
                 probs["bar"] = p_bar
                 design["bar_one_in"] = 1 / p_bar
             else:
-                probs = {v: q[v] * ante_m for v in q}
+                probs = {v: q[v] * mult for v in q}
                 bon_a = sum(probs[v] * (A[v] - A["plain"]) for v in q)
-                p_bar_ante = (ANTE_COST * TARGET - A["plain"] - bon_a) / (A["bar"] - A["plain"])
-                probs["bar"] = p_bar_ante
-                design["ante_bar_one_in"] = 1 / p_bar_ante if p_bar_ante > 0 else None
+                p_bar_t = (cost * TARGET - A["plain"] - bon_a) / (A["bar"] - A["plain"])
+                probs["bar"] = p_bar_t
+                # Exact multiplier that would hold base's bar pace (information only).
+                unit = sum(q[v] * (A[v] - A["plain"]) for v in q)
+                m_exact = (cost * TARGET - A["plain"] - p_bar * (A["bar"] - A["plain"])) / unit
+                any_bonus = sum(probs[v] for v in q)
+                ante_report[m] = {
+                    "cost": cost,
+                    "odds_multiplier": mult,
+                    "exact_multiplier_at_base_bar_pace": m_exact,
+                    "bonus_one_in": 1 / any_bonus,
+                    "see_one_in": 1 / probs["see"],
+                    "hear_one_in": 1 / probs["hear"],
+                    "speak_one_in": 1 / probs["speak"],
+                    "bar_one_in": 1 / p_bar_t if p_bar_t > 0 else None,
+                    "bar_pace_vs_base": p_bar_t / p_bar,
+                    "bonus_share_of_rtp": sum(probs[v] * (A[v] - A["plain"]) for v in q) / (cost * TARGET),
+                }
             probs["plain"] = 1 - sum(probs.values())
             rows, notes, clean = build_rows(cls, probs, targets)
-            design["ante_odds_multiplier"] = ante_m
-        if m in HUNT_LEVELS:
-            # Whole-number boosts can't land a stop on 96.3% by themselves; the stop's
-            # bar-fill pace (a lookup-weight lever, books unchanged) closes the rest.
-            # Reported: the stop's bar pace and how far it is from base.
-            A = {k: v["achieved"] for k, v in notes.items()}
-            b0 = HUNT_LEVELS[m]["boost"]
-            bonus_odds = {v: q[v] * b0[v] for v in q}
-            bonus_ev = sum(bonus_odds[v] * (A[v] - A["plain"]) for v in q)
-            p_bar_h = (TARGET * cost - A["plain"] - bonus_ev) / (A["bar"] - A["plain"])
-            hunt_bar[m] = {"bar_one_in": (1 / p_bar_h) if p_bar_h > 0 else None,
-                           "vs_base": p_bar_h / p_bar, "rtp_at_base_bar": stats(rows, cost)["rtp"]}
-            if m == "hunt_6":
-                # No bar lever: search whole-number boosts >= spec closest to 96.3%,
-                # ties broken by the most even relative increase across the three.
-                a = {v: q[v] * (A[v] - A["plain"]) for v in q}
-                base_ev = A["plain"] + p_bar * (A["bar"] - A["plain"])
-                need = TARGET * cost - base_ev
-                best = None
-                for see in range(L5_SPEC_BOOST["see"], L5_SPEC_BOOST["see"] + 12):
-                    for hear in range(L5_SPEC_BOOST["hear"], L5_SPEC_BOOST["hear"] * 4):
-                        rest = need - see * a["see"] - hear * a["hear"]
-                        sp0 = rest / a["speak"]
-                        for speak in (int(sp0), int(sp0) + 1):
-                            if speak < L5_SPEC_BOOST["speak"]:
-                                continue
-                            gap = (see * a["see"] + hear * a["hear"] + speak * a["speak"] - need) / cost
-                            rel = [b / L5_SPEC_BOOST[v] - 1 for v, b in (("see", see), ("hear", hear), ("speak", speak))]
-                            spread = max(rel) - min(rel)
-                            key = (abs(gap) >= 5e-6, spread, abs(gap))
-                            if best is None or key < best[0]:
-                                best = (key, {"see": see, "hear": hear, "speak": speak}, gap)
-                hunt_bar[m]["l5_boost_search"] = (
-                    {"boost": best[1], "rtp_gap": best[2], "current": b0,
-                     "rtp_per_unit": {v: a[v] / cost for v in q}, "rtp_needed": need / cost}
-                    if best else {"infeasible": True}
-                )
-                probs = dict(bonus_odds)
-                probs["bar"] = p_bar
-                probs["plain"] = 1 - sum(probs.values())
-                rows, notes, clean = build_rows(cls, probs, targets)
-            elif p_bar_h > 0:
-                probs = dict(bonus_odds)
-                probs["bar"] = p_bar_h
-                probs["plain"] = 1 - sum(probs.values())
-                rows, notes, clean = build_rows(cls, probs, targets)
         st = stats(rows, cost)
         # Clean = exactly on target with every class inside the tilt limit. A class that
         # could not reach its pooled mean is listed in "classes" (ok=False).
@@ -336,39 +365,14 @@ def main(write: bool) -> None:
         st["classes"] = notes
         out[m] = st
         prices[m] = cost
-        if m == "hunt_6":
-            # Ryan 2026-11-09 16:3x: L5 boosts stay 33/221/420 at the base bar pace and
-            # its RTP is reported as is ("it can work itself out when we make final math").
-            st["l5_reported_not_forced"] = True
-        if write and (st["clean"] or m == "hunt_6"):
+        if write and st["clean"]:
             text = "".join(f"{s},{w},{p}\n" for s, w, p in rows)
             for name in (f"lookUpTable_{m}_0.csv", f"lookUpTable_{m}.csv"):
                 path = PUBLISH / name
                 if name.endswith("_0.csv") or path.exists():
                     path.write_text(text, encoding="utf-8")
-    # Hunt: odds per bonus type, design RTP (pooled class means), and the cost that
-    # would put each stop on 96.3%. L5 (~25x, See 32 / Hear 210 / Speak 420) has no
-    # mode; its solving cost is information only.
-    hunt = {}
-    levels = dict(HUNT_LEVELS)
-    for name, lvl in levels.items():
-        b = lvl["boost"]
-        odds = {v: q[v] * b[v] for v in q}
-        ev = (1 - p_bar - sum(odds.values())) * E["plain"] + p_bar * E["bar"] + sum(odds[v] * E[v] for v in q)
-        entry = {
-            "cost": lvl["cost"],
-            "boost": b,
-            "odds_one_in": {v: 1 / o for v, o in odds.items()},
-            "any_bonus_one_in": 1 / sum(odds.values()),
-            "design_rtp": ev / lvl["cost"],
-            "cost_for_96_3": ev / TARGET,
-        }
-        if name in out:
-            entry["lut_rtp"] = out[name]["rtp"]
-            entry["lut_cost_for_96_3"] = out[name]["rtp"] * lvl["cost"] / TARGET
-        hunt[name] = entry
-    design["hunt"] = hunt
-    design["hunt_bar_pace"] = hunt_bar
+    design["ante_tiers"] = ante_report
+    design["trifecta"] = peak_info
     report = {"design": design, "modes": out}
     (GAME / "reports").mkdir(exist_ok=True)
     print(json.dumps(design, indent=1))
@@ -378,7 +382,7 @@ def main(write: bool) -> None:
               f"{s['share_gt_100x']*100:6.1f} {s['share_gt_1000x']*100:6.1f} {s['share_gt_5000x']*100:6.1f} {s['ess']:6.1f} {s['cap_books']:3d} {s['clean']}")
     if write:
         (GAME / "reports" / "rebalance_2026-11-08.json").write_text(json.dumps(report, indent=1) + "\n")
-        clean_prices = {m: (prices[m] if (out[m]["clean"] or m == "hunt_6") else old_prices.get(m, prices[m])) for m in prices}
+        clean_prices = {m: (prices[m] if out[m]["clean"] else old_prices.get(m, prices[m])) for m in out}
         (GAME / "mode_prices.json").write_text(json.dumps(clean_prices, indent=2) + "\n")
         index_path = PUBLISH / "index.json"
         index = json.loads(index_path.read_text())

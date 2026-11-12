@@ -81,7 +81,8 @@ def _pick_weighted_coin_value(
     weights_by_level = getattr(gamestate.config, "activation_coin_value_weights", {}) or {}
     if getattr(gamestate, "betmode", None) == "peak_spin":
         pool = list((getattr(gamestate.config, "coin_values", {}) or {}).get("CG") or [25, 50, 100, 250, 500])
-        weights = list(getattr(gamestate.config, "peak_coin_value_weights", None) or [])
+        weights_key = "peak_summit_coin_value_weights" if _is_peak_summit(gamestate) else "peak_coin_value_weights"
+        weights = list(getattr(gamestate.config, weights_key, None) or [])
         if len(weights) != len(pool):
             weights = [1] * len(pool)
         return _face(rng.choices(pool, weights=weights, k=1)[0])
@@ -467,9 +468,16 @@ MAX_COLLECTOR_REGENS = MAX_POWER_ACTIONS
 COIN_FEATURE_WINCAP = 25000
 
 
-# Trifecta live board: clovers sit on corners so each one multiplies its own coins.
-_PEAK_CLOVER_SPOTS = [(1, 0), (1, 4), (4, 0), (4, 4)]
-_PEAK_POT_SPOT = (0, 2)
+def _is_peak_summit(gamestate: "GameExecutables") -> bool:
+    """Trifecta's top tier (criteria `summit`): a coin game on the rich prize table."""
+    return (
+        getattr(gamestate, "betmode", None) == "peak_spin"
+        and getattr(gamestate, "criteria", None) == "summit"
+    )
+
+
+def _lit_neighbors(pos: tuple[int, int], lit: set[tuple[int, int]]) -> int:
+    return sum(1 for other in lit if other != pos and _is_adjacent_8(pos[0], pos[1], other[0], other[1]))
 
 
 def _peak_show_roll(
@@ -478,29 +486,61 @@ def _peak_show_roll(
     positions: list[tuple[int, int]],
     round_index: int,
 ) -> tuple[list[dict], list[tuple[int, int, int]], list[tuple[int, int]]]:
-    """Several 2x/3x clovers and one pot, on small gold faces.
+    """Trifecta opening board on a partial board (16-20 lit tiles).
 
-    Reruns replace the spent cells with 25-coins, so the resolved total stays
-    near the 1,926x live average instead of running away to the cap.
+    One pot and a few clovers sit on lit tiles (each clover on a tile with several lit
+    neighbours, clovers kept apart so each multiplies its own coins). Every other lit
+    tile is a small gold coin. Summit swaps in the rich prize table: bigger faces and
+    bigger clovers. Reruns replace the spent cells (see _pick_weighted_coin_value).
     """
-    spot = set(positions)
-    pot = _PEAK_POT_SPOT if _PEAK_POT_SPOT in spot else positions[0]
-    clover_spots = [pos for pos in _PEAK_CLOVER_SPOTS if pos in spot and pos != pot]
-    roll = rng.random()
-    count = 4 if roll < 0.62 else 3 if roll < 0.92 else 2
-    chosen = clover_spots[:count]
+    config = gamestate.config
+    summit = _is_peak_summit(gamestate)
+    lit = set(positions)
+    pot = rng.choice(positions)
+    count_table = dict(
+        getattr(config, "peak_summit_clover_counts" if summit else "peak_clover_counts", None) or {3: 1}
+    )
+    counts = list(count_table)
+    count = int(rng.choices(counts, weights=[count_table[c] for c in counts], k=1)[0])
+    candidates = [pos for pos in positions if pos != pot and _lit_neighbors(pos, lit) >= 3]
+    rng.shuffle(candidates)
+    chosen: list[tuple[int, int]] = []
+    for pos in candidates:
+        if len(chosen) >= count:
+            break
+        if any(_is_adjacent_8(pos[0], pos[1], other[0], other[1]) for other in chosen):
+            continue
+        chosen.append(pos)
+    for pos in candidates:
+        if len(chosen) >= count:
+            break
+        if pos not in chosen:
+            chosen.append(pos)
     items: list[dict] = [_build_collector_reveal(pot[0], pot[1], 3, round_index=round_index)]
     multis: list[tuple[int, int, int]] = []
+    if summit:
+        faces = dict(getattr(config, "peak_summit_multi_weights", None) or {5: 1})
+    else:
+        faces = {}
+    face_keys = list(faces)
     for index, (reel, row) in enumerate(chosen):
-        # Mostly 2x, with a 3x often enough that the board reads as an event.
-        multi = 3 if rng.random() < (0.42 if index == 0 else 0.28) else 2
+        if summit:
+            multi = int(rng.choices(face_keys, weights=[faces[k] for k in face_keys], k=1)[0])
+        else:
+            p3 = float(
+                getattr(config, "peak_live_multi3_first" if index == 0 else "peak_live_multi3_rest", 0.3)
+            )
+            multi = 3 if rng.random() < p3 else 2
         items.append(_build_multi_reveal(reel, row, multi, 3, round_index=round_index))
         multis.append((reel, row, multi))
     chosen_set = set(chosen)
     for reel, row in positions:
         if (reel, row) == pot or (reel, row) in chosen_set:
             continue
-        value = 50 if rng.random() < 0.06 else 25
+        if summit:
+            value = _pick_weighted_coin_value(gamestate, 3, rng)
+        else:
+            value = 50 if rng.random() < float(getattr(config, "peak_live_coin_50_chance", 0.06)) else 25
         items.append(_build_coin_reveal(reel, row, "CG", 3, value, round_index=round_index))
     return items, multis, [pot]
 

@@ -5,6 +5,7 @@ import random
 from src.events.events import freespin_end_event, fs_trigger_event
 
 from game_cluster import GameCluster, spin_trace
+from game_criteria import PEAK_FLOOR_X, PEAK_LIT_MAX, PEAK_LIT_MIN
 from game_events import mode_state_event, progress_fill_event, update_tile_event
 from game_override import GameStateOverride
 
@@ -13,14 +14,12 @@ class GameState(GameStateOverride):
     """Route SDK simulations into the scratch state machine."""
 
     # Base-like modes share one book sampling plan, so give each its own seed range;
-    # otherwise base, Ante and every Hunt stop would draw the same 500 books.
+    # otherwise base and every ante tier would draw the same 500 books.
     MODE_SEED_OFFSET = {
-        "base_ante": 1_000_000,
-        "hunt_2": 2_000_000,
-        "hunt_3": 3_000_000,
-        "hunt_4": 4_000_000,
-        "hunt_5": 5_000_000,
-        "hunt_6": 6_000_000,
+        "ante_2": 1_000_000,
+        "ante_3": 2_000_000,
+        "ante_5": 3_000_000,
+        "ante_10": 4_000_000,
     }
 
     def run_spin(self, sim, simulation_seed=None):
@@ -127,17 +126,25 @@ class GameState(GameStateOverride):
         self.evaluate_finalwin()
 
     def run_peak_spin(self):
-        """Trifecta: all-gold board. Half the spins miss. A connection runs one coin game."""
+        """Trifecta: a partial board of 16-20 lit tiles.
+
+        Half the buys are dead boards: no connection, no coin game, and a 500x floor is paid.
+        A live board connects silently and plays one coin game on its lit tiles. Summit
+        (1 in 140 buys) is a live board on the rich prize table, paid as one capped total.
+        """
         self.board_activation_fired_this_spin = False
         self.tumbles_this_spin = 0
         self.gametype = self.config.basegame_type
         self.use_reel_family("peak")
         self.reset_progress()
-        self.seed_peak_gold_tiles()
+        self.peak_lit_count = random.randint(PEAK_LIT_MIN, PEAK_LIT_MAX)
+        self.seed_peak_lit_tiles(self.peak_lit_count)
         mode_state_event(self, "peak_spin")
         if self.outcome_bucket() == "dead_juicy":
             self.draw_dead_juicy_board()
             self.win_data = {"totalWin": 0.0, "wins": []}
+            # No coin game spins on a dead board: it pays the 500x floor as a plain win.
+            self.win_manager.update_spinwin(PEAK_FLOOR_X)
         else:
             self.draw_peak_board()
             self.tumbles_this_spin = 1

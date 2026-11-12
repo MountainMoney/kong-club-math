@@ -18,12 +18,11 @@ from src.config.config import Config
 from src.config.distributions import Distribution
 from game_criteria import (
     FEATURE_RUN_QUOTA,
-    HUNT_COSTS,
+    ANTE_COSTS,
     MYSTERY_HEAR_QUOTA,
     MYSTERY_SEE_QUOTA,
     MYSTERY_SPEAK_QUOTA,
-    PEAK_DEAD_QUOTA,
-    PEAK_LIVE_QUOTA,
+    PEAK_BOOK_QUOTAS,
     SPEAK_DIRECT_MIN_WIN,
 )
 
@@ -31,17 +30,14 @@ from game_criteria import (
 STAKE_SLUG = "kong-club"
 
 # Organic bonus entry. 3 ST = See, 4 = Hear, 5+ = Speak No Evil.
-# BOOK SAMPLING ONLY (rebalance 2026-11-08). Base-like modes (base, Ante, Hunt) keep
+# BOOK SAMPLING ONLY (rebalance 2026-11-08). Base-like modes (base and the ante tiers) keep
 # 150 plain spins, 100 bar fills and 250 bonuses per
 # 500 books (scatter-count draw 60/40/50; Speak books that miss the 1,000x floor
 # redraw, so fewer land) so every class has enough books for a stable mean. The real odds of
 # each class are set by the lookup weights (scripts/fit_rebalance.py).
 SCATTER_TRIGGERS = {3: 60, 4: 40, 5: 50}
-SCATTER_TRIGGERS_ANTE = {3: 60, 4: 40, 5: 50}
 BASE_FREEGAME_QUOTA = 250 / 500
-ANTE_FREEGAME_QUOTA = 250 / 500
 BASE_PAY_BOOK_QUOTA = 100 / 500
-ANTE_PAY_BOOK_QUOTA = 100 / 500
 
 # Buy costs are placeholders until books re-solve them onto 96.3%.
 # mode_prices.json overrides these after the solve step.
@@ -151,11 +147,10 @@ class GameConfig(Config):
         self.activation_coin_value_pools = self._build_activation_coin_pools()
         self.activation_coin_value_weights = self._build_activation_coin_weights()
 
-        # Base, Ante, Hunt, and Feature fill at 10. Bonuses keep bar 5.
+        # Base, the ante tiers, and Feature fill at 10. Bonuses keep bar 5.
         # Trifecta fires one coin game on the connecting spin (threshold 1).
         self.progress_thresholds = {
             "base": 10,
-            "base_ante": 10,
             "feature_spin": 10,
             "peak_spin": 1,
             "bonus_see": 5,
@@ -163,9 +158,9 @@ class GameConfig(Config):
             "bonus_speak": 5,
             "bonus_mystery": 5,
         }
-        for hunt_name in HUNT_COSTS:
-            self.progress_thresholds[hunt_name] = 10
-        self.base_like_modes = {"base", "base_ante", *HUNT_COSTS}
+        for ante_name in ANTE_COSTS:
+            self.progress_thresholds[ante_name] = 10
+        self.base_like_modes = {"base", *ANTE_COSTS}
         # Within a basegame spin: miss / small cluster bait / bar-fill pay.
         # Tuned so a basegame spin averages TARGET_BASE_SPIN_EV. Pay spins are
         # the rare bar fills; small spins move the bar and stop short of 10.
@@ -185,7 +180,8 @@ class GameConfig(Config):
         # Weights sit on 2x and 3x. The 10x and 20x faces stay legal but almost never
         # roll, which pays for clovers showing up on small coin games.
         self.coin_game_multi_values = [2, 3, 4, 5, 10, 20]
-        self.coin_game_multi_weights = [58, 28, 10, 3, 1, 0]
+        # Ryan Q6 (locked spec decision 10): the 20x clover gets a small weight so it rolls rarely.
+        self.coin_game_multi_weights = [58, 28, 10, 3, 1, 0.25]
         # Baseline vs power weights when rolling each lit cell's prize kind.
         self.coin_game_coin_weight = 100
         # Locked spec l.17: better tiers are more likely to spawn a clover or pot, so
@@ -202,6 +198,18 @@ class GameConfig(Config):
         self.coin_game_power_peak_gold = {"multiplier": 0, "collector": 0, "tier_shift": 0}
         # Trifecta coins stay on the 25 face (index 0 of the gold set).
         self.peak_coin_value_weights = [1, 0, 0, 0, 0, 0]
+        # Trifecta partial board (16-20 lit tiles; game_criteria PEAK_*). Live boards:
+        # clover count mix, the share of 3x (vs 2x) clovers, the chance a coin is the 50 face.
+        # (Tuned 2026-11-11 so the live half averages ~1,240x with a Summit at 1 in 140.)
+        self.peak_clover_counts = {4: 40, 3: 40, 2: 20}
+        self.peak_live_multi3_first = 0.25
+        self.peak_live_multi3_rest = 0.15
+        self.peak_live_coin_50_chance = 0.02
+        # Summit (top tier) prize table: faces on the gold coin set 25/50/100/250/500/1000,
+        # clover faces and counts. Tuned so a Summit pays a big total, capped at 25,000x.
+        self.peak_summit_coin_value_weights = [45, 30, 13, 7, 4, 1]
+        self.peak_summit_multi_weights = {3: 45, 5: 35, 10: 17, 20: 3}
+        self.peak_summit_clover_counts = {4: 50, 3: 40, 2: 10}
         # Locked spec l.20: pots CAN appear in reruns, so every tier (bronze too) has a
         # rerun pot rate. Bronze 0.5 = half of silver, kept below silver/gold so better
         # tiers stay likelier; it is a placeholder the rebalance may retune.
@@ -223,7 +231,6 @@ class GameConfig(Config):
         # Mode fallback matches bronze so Extra Chance / unknown modes do not invent pots.
         self.coin_game_power_weights = {
             "base": {"multiplier": 8, "collector": 0, "tier_shift": 0},
-            "base_ante": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "feature_spin": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "peak_spin": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "bonus_see": {"multiplier": 8, "collector": 0, "tier_shift": 0},
@@ -231,8 +238,8 @@ class GameConfig(Config):
             "bonus_speak": {"multiplier": 8, "collector": 0, "tier_shift": 0},
             "bonus_mystery": {"multiplier": 8, "collector": 0, "tier_shift": 0},
         }
-        for hunt_name in HUNT_COSTS:
-            self.coin_game_power_weights[hunt_name] = {
+        for ante_name in ANTE_COSTS:
+            self.coin_game_power_weights[ante_name] = {
                 "multiplier": 8,
                 "collector": 0,
                 "tier_shift": 0,
@@ -259,7 +266,6 @@ class GameConfig(Config):
         # Always pay face as labeled (1.0). Do not soft-scale coin values.
         self.coin_tile_scale_by_mode = {
             "base": 1.0,
-            "base_ante": 1.0,
             "feature_spin": 1.0,
             "peak_spin": 1.0,
             "bonus_see": 1.0,
@@ -267,12 +273,11 @@ class GameConfig(Config):
             "bonus_speak": 1.0,
             "bonus_mystery": 1.0,
         }
-        for hunt_name in HUNT_COSTS:
-            self.coin_tile_scale_by_mode[hunt_name] = 1.0
+        for ante_name in ANTE_COSTS:
+            self.coin_tile_scale_by_mode[ante_name] = 1.0
         # Every lit tile pays a virtual coin. None = no sample cap.
         self.max_activation_coins_by_mode = {
             "base": None,
-            "base_ante": None,
             "feature_spin": None,
             "peak_spin": None,
             "bonus_see": None,
@@ -280,11 +285,12 @@ class GameConfig(Config):
             "bonus_speak": None,
             "bonus_mystery": None,
         }
-        for hunt_name in HUNT_COSTS:
-            self.max_activation_coins_by_mode[hunt_name] = None
+        for ante_name in ANTE_COSTS:
+            self.max_activation_coins_by_mode[ante_name] = None
         # Dead once Hear is uncapped.
         self.hear_coin_cap_boost_chance = 0.0
-        # PEAK: light every cell gold (level 3) before the drop. Progress still starts at 0.
+        # PEAK: 16-20 random tiles are lit gold (level 3) before the drop; the rest stay
+        # plain. The old all-gold board is retired (Ryan 2026-11-09). Progress starts at 0.
         self.peak_spin_seed_gold = True
         prices = self._load_mode_prices()
         self.peak_spin_cost = float(prices.get("peak_spin", PEAK_SPIN_COST))
@@ -312,11 +318,8 @@ class GameConfig(Config):
 
         # Organic bonus entry via forced-scatter criteria (scatters are not on base strips).
         self.bonus_hit_rate_base = BASE_FREEGAME_QUOTA
-        self.bonus_hit_rate_ante = ANTE_FREEGAME_QUOTA
         self.scatter_triggers = SCATTER_TRIGGERS
-        self.scatter_triggers_ante = SCATTER_TRIGGERS_ANTE
         self.bonus_variant_map = {3: "see", 4: "hear", 5: "speak", 6: "speak"}
-        self.ante_bet_cost = 1.4
 
         self.symbol_weights_initial = {
             "T": 11.0,
@@ -774,13 +777,8 @@ class GameConfig(Config):
 
     def _build_bet_modes(self) -> list[BetMode]:
         bonus_base = self.bonus_hit_rate_base
-        bonus_ante = self.bonus_hit_rate_ante
         freegame_base = {
             "scatter_triggers": self.scatter_triggers,
-            "force_freegame": True,
-        }
-        freegame_ante = {
-            "scatter_triggers": self.scatter_triggers_ante,
             "force_freegame": True,
         }
         modes = [
@@ -789,22 +787,14 @@ class GameConfig(Config):
                 self._distribution("bar_pay", BASE_PAY_BOOK_QUOTA),
                 self._distribution("freegame", bonus_base, **freegame_base),
             ]),
-            BetMode("base_ante", self.ante_bet_cost, self.rtp, self.wincap, False, True, False, [
-                self._distribution("basegame", 1.0 - bonus_ante - ANTE_PAY_BOOK_QUOTA),
-                self._distribution("bar_pay", ANTE_PAY_BOOK_QUOTA),
-                self._distribution("freegame", bonus_ante, **freegame_ante),
-            ]),
         ]
-        for hunt_name, cost in HUNT_COSTS.items():
-            # Same book sampling as base; the lookup weights apply the Hunt boosts.
-            quota = bonus_base
-            pay_q = BASE_PAY_BOOK_QUOTA
-            freegame_hunt = dict(freegame_base)
+        for ante_name, cost in ANTE_COSTS.items():
+            # Same book sampling as base; the lookup weights apply the tier's odds.
             modes.append(
-                BetMode(hunt_name, cost, self.rtp, self.wincap, False, True, False, [
-                    self._distribution("basegame", 1.0 - quota - pay_q),
-                    self._distribution("bar_pay", pay_q),
-                    self._distribution("freegame", quota, **freegame_hunt),
+                BetMode(ante_name, cost, self.rtp, self.wincap, False, True, False, [
+                    self._distribution("basegame", 1.0 - bonus_base - BASE_PAY_BOOK_QUOTA),
+                    self._distribution("bar_pay", BASE_PAY_BOOK_QUOTA),
+                    self._distribution("freegame", bonus_base, **freegame_base),
                 ])
             )
         modes.extend([
@@ -812,8 +802,9 @@ class GameConfig(Config):
                 self._distribution("run", FEATURE_RUN_QUOTA),
             ]),
             BetMode("peak_spin", self.peak_spin_cost, self.rtp, self.wincap, False, True, False, [
-                self._distribution("dead_juicy", PEAK_DEAD_QUOTA),
-                self._distribution("live", PEAK_LIVE_QUOTA),
+                self._distribution("dead_juicy", PEAK_BOOK_QUOTAS["dead_juicy"]),
+                self._distribution("live", PEAK_BOOK_QUOTAS["live"]),
+                self._distribution("summit", PEAK_BOOK_QUOTAS["summit"]),
             ]),
             BetMode("bonus_see", self.see_buy_cost, self.rtp, self.wincap, False, True, True, [
                 self._distribution("bonus_see", 1.0, bonus_variant="see"),

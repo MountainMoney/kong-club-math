@@ -1,10 +1,14 @@
 """Publish lookup weights for the current 500-book libraries.
 
-Base and Ante keep bonus rates of 1/500 and 1/250. Their coin-bar rate is
-solved inside 1/300–1/600. Hunt prices and scatter rates stay put unless the
-sample cannot reach 96.3% at those odds. Hunt odds come from the locked grid
-(See/Hear/Speak = base odds x the stop's boosts); their RTP is reported, not fitted. Buys and Trifecta keep their prices
-(Trifecta 1,000x, 50% dead, live half averaging 1,926x). Feature Spin price is
+NOTE (Nov 11 2026): the design-odds solver scripts/fit_rebalance.py is the one that
+writes the shipped lookup tables (RTP_NOTES.md). This older fitter is kept in step with
+the mode list (ante tiers instead of Extra Chance / Hunt, Trifecta 1,000x with Summit)
+and the current buy prices, but fit_rebalance.py is the authority.
+
+Base keeps a bonus rate of 1/500; its coin-bar rate is solved inside 1/300–1/600. Each
+ante tier multiplies every bonus's odds by its game_criteria.ANTE_TIERS multiplier and
+reports its RTP. Buys keep their prices. Trifecta (1,000x) is weighted by fit_rebalance.fit_peak
+(50% dead boards at the 500x floor, Summit 1 in 140 per buy). Feature Spin price is
 re-solved into 50–75x from the book mean.
 """
 
@@ -21,12 +25,13 @@ import zstandard
 
 GAME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GAME))
-from game_criteria import HUNT_COSTS, HUNT_LEVELS, SCATTER_COUNT_VARIANT  # noqa: E402
+from game_criteria import ANTE_COSTS, ANTE_TIERS, PEAK_COST, SCATTER_COUNT_VARIANT  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fit_rebalance import fit_peak  # noqa: E402
 PUBLISH = GAME / "library" / "publish_files"
 TOTAL = 10_000_000_000
 TARGET = 0.963
-LIVE_TARGET = 1926.0  # 0.5 * 1926 / 1000 = 0.963
-FIXED = {"base": 1.0, "base_ante": 1.4, **HUNT_COSTS, "peak_spin": 1000.0}
+FIXED = {"base": 1.0, **ANTE_COSTS, "peak_spin": PEAK_COST}
 FEATURE_PRICE_MIN = 50.0
 FEATURE_PRICE_MAX = 75.0
 
@@ -127,7 +132,7 @@ def solve_bar(groups, cost: float, freegame_prob: float) -> dict[str, float]:
         p_pay = (target - base_mean - freegame_prob * (fg_mean - base_mean)) / slope
     # Don't fill the base bar more often than about 1 in 300. Rarer is allowed
     # when near-miss clusters carry more of the return.
-    if cost in (1.0, 1.4):
+    if cost == 1.0:
         p_pay = min(1 / 300, max(0.0, p_pay))
     else:
         p_pay = min(0.2, max(0.0, p_pay))
@@ -139,21 +144,6 @@ def solve_bar(groups, cost: float, freegame_prob: float) -> dict[str, float]:
         "bar_pay": p_pay / total,
         "freegame": p_fg / total,
     }
-
-
-def hunt_freegame_prob(groups, cost: float, bar_prob: float) -> float:
-    means = {name: mean([payout / 100.0 for _sid, payout in members]) for name, members in groups.items()}
-    base_mean = means.get("basegame", 0.0)
-    pay_mean = means.get("bar_pay", base_mean)
-    fg_mean = means.get("freegame", base_mean + 1.0)
-    target = TARGET * cost
-    # Hold the base bar rate, solve the bonus rate that hits the locked price.
-    gap = fg_mean - base_mean
-    if abs(gap) < 1e-6:
-        return 0.0
-    # ev = (1 - pf - pb)*Eb + pb*Ep + pf*Ef
-    p_fg = (target - base_mean - bar_prob * (pay_mean - base_mean)) / gap
-    return min(0.85, max(0.0, p_fg))
 
 
 def rows_from_probs(groups, probs: dict[str, float]) -> list[tuple[int, int, int]]:
@@ -231,7 +221,7 @@ def rtp(rows: list[tuple[int, int, int]], cost: float) -> float:
     return sum(weight * payout for _sid, weight, payout in rows) / total_w / 100.0 / cost
 
 
-BUY_COSTS = {"bonus_see": 100.0, "bonus_hear": 300.0, "bonus_mystery": 330.0}
+BUY_COSTS = {"bonus_see": 150.0, "bonus_hear": 250.0, "bonus_mystery": 500.0}
 BUY_MIX = {
     "bonus_mystery": {"pick_see": 0.47, "pick_hear": 0.43, "pick_speak": 0.10},
 }
@@ -424,26 +414,26 @@ def bonus_variant(book: dict) -> str:
     return "see"
 
 
-def hunt_variant_probs(mode: str) -> dict[str, float]:
-    """Locked grid: each bonus type's odds are the base odds times the boost."""
+def ante_variant_probs(mode: str) -> dict[str, float]:
+    """Each bonus type's odds are the base odds times the tier's flat multiplier."""
     total = sum(BASE_SCATTER_MIX.values())
-    boost = HUNT_LEVELS[mode]["boost"]
+    multiplier = float(ANTE_TIERS[mode]["odds"])
     probs: dict[str, float] = defaultdict(float)
     for count, weight in BASE_SCATTER_MIX.items():
         variant = SCATTER_COUNT_VARIANT[count]
-        probs[variant] += BASE_FREEGAME_PROB * weight / total * boost[variant]
+        probs[variant] += BASE_FREEGAME_PROB * weight / total * multiplier
     return dict(probs)
 
 
-def fit_hunt(books, groups, mode: str, bar_prob: float):
-    """Bonus odds fixed by the grid; base and bar books share the rest."""
+def fit_ante(books, groups, mode: str, bar_prob: float):
+    """Bonus odds fixed by the tier; base and bar books share the rest."""
     base_rows = groups.get("basegame", [])
     bar_rows = groups.get("bar_pay", [])
     by_variant: dict[str, list[tuple[int, int]]] = defaultdict(list)
     for book in books:
         if str(book.get("criteria")) == "freegame":
             by_variant[bonus_variant(book)].append((int(book["id"]), int(book["payoutMultiplier"])))
-    variant_probs = hunt_variant_probs(mode)
+    variant_probs = ante_variant_probs(mode)
     missing = [v for v, p in variant_probs.items() if p > 0 and not by_variant.get(v)]
     if missing:
         # No sampled book for a bonus type: its odds fold into the sampled ones.
@@ -490,8 +480,8 @@ def solve_feature_price(pays: list[float]) -> float:
 def main() -> None:
     prices = json.loads((GAME / "mode_prices.json").read_text(encoding="utf-8"))
     modes = list(prices)
-    # Base bar rate is solved first. Ante solves its own. Hunt stops hold the base
-    # bar rate and take their bonus odds from the locked grid.
+    # Base bar rate is solved first. Ante tiers hold the base bar rate and take their
+    # bonus odds from the tier multiplier (their RTP is reported, not forced).
     base_books = read_books("base")
     base_groups = group_rows(base_books)
     base_probs = solve_bar(base_groups, 1.0, 1 / 500)
@@ -505,27 +495,13 @@ def main() -> None:
             rows = rows_from_probs(groups, probs)
             rows = nudge_toward(rows, 1.0)
             cost = 1.0
-        elif mode == "base_ante":
-            probs = solve_bar(groups, 1.4, 2 / 500)
-            rows = rows_from_probs(groups, probs)
-            rows = nudge_toward(rows, 1.4)
-            cost = 1.4
-        elif mode in HUNT_COSTS:
-            cost = HUNT_COSTS[mode]
-            rows, probs = fit_hunt(books, groups, mode, base_bar)
+        elif mode in ANTE_COSTS:
+            cost = ANTE_COSTS[mode]
+            rows, probs = fit_ante(books, groups, mode, base_bar)
         elif mode == "peak_spin":
-            cost = 1000.0
-            dead = groups.get("dead_juicy", [])
-            live = groups.get("live", [])
-            live_pays = [payout / 100.0 for _sid, payout in live]
-            raw = gamma_weights(live_pays, LIVE_TARGET)
-            dead_w = integers([1.0] * len(dead), TOTAL // 2)
-            live_w = integers(raw, TOTAL - TOTAL // 2)
-            rows = [(sim_id, weight, payout) for (sim_id, payout), weight in zip(dead, dead_w)]
-            rows += [(sim_id, weight, payout) for (sim_id, payout), weight in zip(live, live_w)]
-            # Nudge only inside the live half so the dead rate stays 50%.
-            rows = nudge_toward(rows, cost, protected={sim_id for sim_id, _pay in dead})
-            probs = {"dead_juicy": 0.5, "live": 0.5}
+            cost = PEAK_COST
+            rows, info = fit_peak(books)
+            probs = {"dead_juicy": info["p_dead"], "summit": info["p_summit"], "live": info["p_live"]}
         elif mode == "feature_spin":
             members = groups.get("run") or [
                 (int(book["id"]), int(book["payoutMultiplier"])) for book in books

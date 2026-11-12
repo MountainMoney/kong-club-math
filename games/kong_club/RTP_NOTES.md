@@ -13,7 +13,7 @@ Cluster pay = locked face × the sum of lit tile multipliers (bronze 2× / silve
 | Orange, Grape | 0.5 | 0.7 | 1 | 1.5 | 5 | 15 | 50 |
 | Banana | 1 | 1.5 | 2 | 3 | 10 | 30 | 100 |
 
-Base, Ante, and Hunt pay the plain face on the first connection, then face × the lit sum after tiles rank up. Feature Spin and bonuses light the tiles first, then pay face × the new sum.
+Base and the ante tiers pay the plain face on the first connection, then face × the lit sum after tiles rank up. Feature Spin and bonuses light the tiles first, then pay face × the new sum.
 
 ## Coin game reruns (spec l.20 update, 2026-11-09)
 
@@ -31,35 +31,38 @@ This 500-book file:
 - unweighted mean win **77.01x** (min 6x, max 3,025x)
 - published price **75x** (top of the 50–75x band). Lookup weights pull the weighted mean to 72.225x so RTP is 96.3%
 
-Trifecta stays 1,000x, 50% dead / 50% live, no cluster pay, no bonus. Hunt prices stay 5 / 6 / 10 / 25 and the locked scatter rates stay 9% / 13% / 18% / 45%. Buy prices stay 100 / 300 / 330 / 500. The pay-table change still fit those prices, so they were not re-solved.
+Trifecta is described in "Trifecta (Nov 11 2026)" below.
 
-## Published RTP (weighted)
+## Tiered ante, Hunt and Extra Chance removed, Trifecta locked (Nov 11, 2026)
+
+Ryan, Nov 11 2026 (via Dale): Hunt Spins and Extra Chance are gone; ONE tiered ante replaces them (a toggle plus a level picker), Risky Mystery is gone from the web, and the Trifecta lock is coded. Books for every mode regenerated at 500 and refitted to 96.3% (`scripts/fit_rebalance.py --write`).
 
 | Mode | Cost | RTP | Books |
 | --- | --- | --- | --- |
 | base | 1 | 96.300% | 500 |
-| base_ante | 1.4 | 96.300% | 500 |
-| hunt_2 | 5 | 96.300% | 500 |
-| hunt_3 | 6 | 96.300% | 500 |
-| hunt_4 | 10 | 96.300% | 500 |
-| hunt_5 | 25 | 96.300% | 500 |
-| feature_spin | 75 | 96.300% | 500 |
-| peak_spin | 1000 | 96.300% | 500 |
-| bonus_see | 100 | 96.300% | 500 |
-| bonus_hear | 300 | 96.300% | 500 |
-| bonus_pick (renamed `bonus_mystery`, see below) | 330 | 96.300% | 500 |
+| ante_2 | 2 | 96.300% | 500 |
+| ante_3 | 3 | 96.300% | 500 |
+| ante_5 | 5 | 96.300% | 500 |
+| ante_10 | 10 | 96.300% | 500 |
+| feature_spin | 60 | 96.300% | 500 |
+| peak_spin | 1,000 | 96.300% | 500 |
+| bonus_see | 150 | 96.300% | 500 |
+| bonus_hear | 250 | 96.300% | 500 |
+| bonus_mystery | 500 | 96.300% | 500 |
 
-### Mode rename: `bonus_pick` -> `bonus_mystery` (Nov 8, 2026)
+### Tiered ante (`game_criteria.ANTE_TIERS`)
 
-Ryan asked for the Mystery Bonus key to be `bonus_mystery` in math and web. The
-code, `mode_prices.json`, and scripts now use `bonus_mystery` (`GameConfig` still
-reads a legacy `bonus_pick` price if present). The table above and the files in
-`library/publish_files/` and `reports/` describe the pr7-963 run and still say
-`bonus_pick`; they were **not** regenerated. The next authorized math run emits
-`index.json` mode `bonus_mystery`, `books_bonus_mystery.jsonl.zst`, and
-`lookUpTable_bonus_mystery.csv` / `lookUpTable_bonus_mystery_0.csv`. The RGS/Stake
-mode name is whatever `index.json` says, so the uploaded name changes too. Book
-criteria names (`pick_see` / `pick_hear` / `pick_speak`) are unchanged.
+Round prices 2x / 3x / 5x / 10x (Ryan's direct words win over the relayed 2x/5x/10x/50x odds). Each tier is its own bet mode (`ante_2`, `ante_3`, `ante_5`, `ante_10`) and multiplies the trigger odds of every bonus (See, Hear and Speak) by one flat number. RTP is linear in that number, so the fitter solves the exact multiplier at the base game's bar-fill pace; the table holds it to one decimal and each tier's own bar-fill pace closes the last hundredths. The tier table (price, odds) is the single data structure to swap, then refit.
+
+Base trigger odds are fixed design numbers: See 1 in 400, Hear 1 in 98,000, Speak 1 in 2,000,000 (the old values were solved against the retired Hunt grid). Base bar fill is solved.
+
+### Trifecta (`peak_spin`, Nov 11 2026)
+
+Exactly 1,000x at 96.3%. 50% of buys are dead boards that pay the 500x floor as a plain win (no connection, no coin game, no bonus). Live boards play one coin game on a partial board: 16-20 of the 30 tiles lit gold (the all-gold board is retired; unlit tiles are plain and never flip). Summit is the top tier at 1 in 140 PER BUY (out of all Trifecta buys, dead ones included): the same coin game on a rich prize table (faces 25..1,000, 3x/5x/10x/20x clovers), paid as one total (board + coin game), at least 5,000x and capped at 25,000x. Lit-count weights (16..20) share the live half and are tilted by one parameter solved so the mode lands on 96.3%. Book sampling is 150 dead / 300 live / 50 Summit; the lookup weights set the real odds.
+
+### 20x clover
+
+The 20x clover face has a small weight (0.25 against 58/28/10/3/1 for 2x/3x/4x/5x/10x) so it rolls rarely (locked spec decision 10).
 
 `reports/locked_spec_963.json` and `reports/lock_rtp.json` are the machine-readable copies. `mode_prices.json` is what `GameConfig` loads.
 
@@ -69,11 +72,11 @@ From the repo root. `MM_SIMS` defaults to 500. Leave it there until ship.
 
 ```bash
 python3 games/kong_club/run.py
-python3 games/kong_club/scripts/fit_published_rtp.py
+python3 games/kong_club/scripts/fit_rebalance.py --write
 python3 games/kong_club/scripts/mode_report.py
 ```
 
-`run.py` writes `library/publish_files/books_<mode>.jsonl.zst` and the raw lookup tables. `fit_published_rtp.py` reweights those tables onto 96.3%, writes `mode_prices.json`, and copies costs into `index.json`. Feature Spin price is solved into 50–75x from the book mean (half-step, clamped to that band). Hunt costs and scatter rates are held. Trifecta stays 1,000x with a 50% dead rate. Buys keep their prices and their See / Hear / Speak mix.
+`run.py` writes `library/publish_files/books_<mode>.jsonl.zst` and the raw lookup tables. `scripts/fit_rebalance.py --write` (the design-odds solver, the authority) reweights those tables onto 96.3%, writes `mode_prices.json`, and copies costs into `index.json`. Prices are fixed (Feature 60, Trifecta 1,000, See 150, Hear 250, Mystery 500; ante tiers from `ANTE_TIERS`). The older `fit_published_rtp.py` is kept in step with the mode list but is not the shipping fitter.
 
 One mode only:
 
@@ -98,4 +101,4 @@ The pay-table test checks every locked face, including 9 = 10, 11 = 12, and 13 =
 
 ### Risky Mystery removed (Nov 9, 2026)
 
-`bonus_risky` (50% dead / 40% Hear / 10% Speak) is gone: bet mode, books, LUTs, index entry, buy card and every script/test reference. 12 published modes remain.
+`bonus_risky` (50% dead / 40% Hear / 10% Speak) is gone: bet mode, books, LUTs, index entry, buy card and every script/test reference. The web side was removed Nov 11 2026. 10 published modes remain (base, ante_2/3/5/10, feature_spin, peak_spin, bonus_see/hear/mystery).
